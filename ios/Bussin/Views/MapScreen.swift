@@ -18,6 +18,10 @@ struct MapScreen: View {
     @State private var detent: PresentationDetent = SheetHost.medium
     @State private var go = GoTrip()
     @State private var mapHeading = 0.0     // degrees the map is turned; the facing beam turns with it
+    /// Shared streets drawn side by side. Rebuilt when you finish zooming, or when routes start or stop.
+    @State private var lanes: RouteLanes?
+    @State private var laneStep = 9        // the zoom, in 25% steps of lane width (9 is about 7.5 m)
+    @State private var laneCache: [String: RouteLanes] = [:]
 
     /// Where every shuttle route runs: the Manhattan stretch of all seven, from the Village and
     /// Tribeca up the East Side to Langone. Route A's tail to MetroTech in Brooklyn is left out on
@@ -49,14 +53,14 @@ struct MapScreen: View {
         Map(position: $camera) {
             // Paint order = z-order: routes, then stops, then buses, then you on top.
             ForEach(store.routes) { route in
-                MapPolyline(coordinates: route.coordinates)
+                MapPolyline(coordinates: lanes?.lines[route.id] ?? route.coordinates)
                     .stroke(Color(hex: route.colorHex).opacity(routeOpacity(route.id)),
                             style: StrokeStyle(lineWidth: isIdle(route.id) ? 3 : 4, lineCap: .round, lineJoin: .round))
             }
 
             // On a trip, the stretch you'd actually ride, bold over its faded route.
             if let ride = rideStretch {
-                MapPolyline(coordinates: ride.coordinates)
+                MapPolyline(coordinates: lanes?.shift(ride.coordinates, onRoute: ride.routeId) ?? ride.coordinates)
                     .stroke(Color(hex: ride.colorHex),
                             style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
             }
@@ -130,6 +134,10 @@ struct MapScreen: View {
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .onMapCameraChange { mapHeading = $0.camera.heading }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            laneStep = Self.laneStep(at: context.region.center, proxy: proxy) ?? laneStep
+        }
+        .onChange(of: laneKey, initial: true) { rebuildLanes() }
         // Tapping the map itself shrinks the panel out of the way. A tap on a stop or bus opens it
         // instead: the map hears that tap too, so skip anything on or right next to a marker.
         .onTapGesture { point in
@@ -324,10 +332,38 @@ struct MapScreen: View {
         Color(hex: tripRide.flatMap { store.route(for: $0.routeId)?.colorHex } ?? "#8E8E93")
     }
 
-    private var rideStretch: (coordinates: [CLLocationCoordinate2D], colorHex: String)? {
+    private var rideStretch: (coordinates: [CLLocationCoordinate2D], colorHex: String, routeId: String)? {
         guard let o = tripRide, let g = store.geometries[o.routeId], let r = store.route(for: o.routeId)
         else { return nil }
-        return (g.coordinates(from: o.boardDistance, along: o.rideMeters), r.colorHex)
+        return (g.coordinates(from: o.boardDistance, along: o.rideMeters), r.colorHex, o.routeId)
+    }
+
+    // MARK: - Shared streets, side by side
+
+    /// Lines this many points apart on screen: a 4-point line and a sliver of gap.
+    private static let lanePoints = 5.0
+
+    /// Lane width in meters for the current zoom, as a whole number of 25% steps, so lanes are
+    /// rebuilt only when the zoom really changes. Nil if the map can't say.
+    private static func laneStep(at center: CLLocationCoordinate2D, proxy: MapProxy) -> Int? {
+        let north = CLLocationCoordinate2D(latitude: center.latitude + 100 / RouteGeometry.mPerDegLat, longitude: center.longitude)
+        guard let a = proxy.convert(center, to: .local), let b = proxy.convert(north, to: .local) else { return nil }
+        let points = hypot(a.x - b.x, a.y - b.y)
+        guard points > 0 else { return nil }
+        let meters = min(40, max(1, lanePoints * 100 / Double(points)))
+        return Int((log(meters) / log(1.25)).rounded())
+    }
+
+    /// The routes that get lanes: those with buses out (all of them if none are), in letter order.
+    /// A faded idle route is drawn thin underneath, so it doesn't push the others aside.
+    private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) } }
+    private var laneKey: String { "\(laneStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
+
+    private func rebuildLanes() {
+        if let cached = laneCache[laneKey] { lanes = cached; return }
+        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: pow(1.25, Double(laneStep)))
+        laneCache[laneKey] = built
+        lanes = built
     }
 
     /// Full color normally; faded behind the ride stretch on a trip; nearly gone when another route is in focus.
