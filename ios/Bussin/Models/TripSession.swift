@@ -50,6 +50,8 @@ struct TripSession {
     /// When you got off the bus, for the walk-after-the-ride limit.
     private(set) var offBusAt: Date?
     private(set) var timedOutBecause: Timeout?
+    /// When each of the three legs (walk, ride, walk) finished. Nil until it has.
+    private(set) var legDoneAt: [Date?] = [nil, nil, nil]
 
     private var besideBusId: Int?
     private var besideCount = 0
@@ -119,7 +121,69 @@ struct TripSession {
             events = []
         }
         if step == .toDestination, offBusAt == nil { offBusAt = now }
+        for leg in 0..<min(currentLeg, 3) where legDoneAt[leg] == nil { legDoneAt[leg] = now }
         return events
+    }
+
+    /// 0 walking to the stop, 1 riding, 2 walking after, 3 there. A timed-out trip stays on its leg.
+    var currentLeg: Int {
+        switch step {
+        case .toStop, .atStop: 0
+        case .riding, .getOffNext: 1
+        case .toDestination: 2
+        case .arrived: 3
+        case .timedOut: legDoneAt.firstIndex { $0 == nil } ?? 3
+        }
+    }
+
+    /// One leg's timing for the Go screen.
+    struct LegTime: Equatable {
+        /// How long the leg takes from now (or in all, if it hasn't started). Nil once it's done.
+        let seconds: Double?
+        /// The clock time it should end. Nil once it's done.
+        let endsAt: Date?
+        /// When it finished, for a leg that's done.
+        let doneAt: Date?
+    }
+
+    /// The walk, the ride, and the walk after, each with how long it takes and when it ends,
+    /// counted from where you are now. Later legs start when the one before ends: the ride starts
+    /// when you've reached the stop and the bus has come, whichever is later.
+    func legTimes(now: Date, me: CLLocationCoordinate2D?) -> [LegTime] {
+        let leg = currentLeg
+        var times: [LegTime] = []
+        var clock = now
+
+        // Walk to the stop.
+        if leg > 0 {
+            times.append(LegTime(seconds: nil, endsAt: nil, doneAt: legDoneAt[0]))
+        } else {
+            let walk = step == .atStop ? 0 : (me.map { Walk.seconds($0, boardStop) } ?? option.walkToStop)
+            clock = now.addingTimeInterval(walk)
+            times.append(LegTime(seconds: walk, endsAt: clock, doneAt: nil))
+            // You can't leave before the bus comes.
+            let bus = busSecondsAway ?? max(0, option.busArrives - now.timeIntervalSince(startedAt))
+            clock = max(clock, now.addingTimeInterval(bus))
+        }
+
+        // The ride.
+        if leg > 1 {
+            times.append(LegTime(seconds: nil, endsAt: nil, doneAt: legDoneAt[1]))
+        } else {
+            let ride = leg == 1 ? (rideSecondsLeft ?? option.ride) : option.ride
+            clock = clock.addingTimeInterval(ride)
+            times.append(LegTime(seconds: ride, endsAt: clock, doneAt: nil))
+        }
+
+        // Walk to the destination.
+        if leg > 2 {
+            times.append(LegTime(seconds: nil, endsAt: nil, doneAt: legDoneAt[2]))
+        } else {
+            let walk = leg == 2 ? (me.map { Walk.seconds($0, destination) } ?? option.walkFromStop) : option.walkFromStop
+            clock = clock.addingTimeInterval(walk)
+            times.append(LegTime(seconds: walk, endsAt: clock, doneAt: nil))
+        }
+        return times
     }
 
     private mutating func timeOut(_ why: Timeout) -> [Event] {
