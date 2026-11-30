@@ -269,6 +269,7 @@
       <ul>
         <li><strong>The core workflow is the stop and route screens, not trip planning.</strong> Of the 11 people who've opened the beta, 10 looked at a stop and 9 at a route. 7 opened search, and only I planned a trip. I had treated "type a place, get ride or walk" as the heart of the app. For now, the heart is "when is my bus coming?"</li>
         <li><strong>Search was the leak, and part of it was bad answers.</strong> The Build 4 eval found a typo sending riders to India, "palladium" finding a nightclub instead of the dorm, a blank list for nonsense, and "no shuttle" for a trip Route A can do. All four are fixed (32/40 to 40/40 on the same ten searches). Whether riders now finish a trip plan is the next thing to measure: the same funnel, a week after build 4 reaches testers.</li>
+        <li><strong>New requirement: the map has to be readable at a glance.</strong> The outside tester's three problems were all about reading the map and the trip, not about search: routes hiding each other, buses drawn off their line, and steps without times. Every running route now has to be visible where streets are shared, buses have to sit on their line, and every step of a trip has to say when it ends.</li>
         <li><strong>New requirement: Bussin has to know NYU's own names.</strong> Students say "Palladium" and "Third North", not street addresses. Apple Maps doesn't know those, so Bussin carries its own list of buildings.</li>
       </ul>
 
@@ -366,7 +367,13 @@
       </ul>
 
       <h3>Outside check</h3>
-      <p>One NYU student outside the class tried build 4's search on my phone. Everything worked, and they had nothing to flag. That's one quiet review, so it isn't strong evidence. The real test is whether more testers finish a trip plan once build 4 reaches them.</p>
+      <p>One NYU student outside the class tried build 4 on my phone. Search found what they typed, but the rest of the app had three problems I hadn't tested for:</p>
+      <ol>
+        <li><strong>Routes on the same street hid each other.</strong> On Broadway and Lafayette, three or four routes share the street, and only the last one drawn showed. Weekday riders mostly saw Route W's orange, and W only runs on weekends.</li>
+        <li><strong>Buses sat off their route.</strong> A Route E bus showed up in the middle of a block, and a Route C bus near Greene Street, where C never goes. The map drew each bus at Passio's raw GPS point, which drifts 30 to 100 m between tall buildings.</li>
+        <li><strong>The trip steps had no times.</strong> During Go, "Walk to 715 Broadway", "Ride Route E", and "Walk to 6 Peter Cooper Rd" didn't say how long each would take or when.</li>
+      </ol>
+      <p>All three are fixed in build 5. Buses are drawn on their route line, and a bus more than 60 m off its route is drawn faded where it really is. Routes with no bus out are faded. Routes sharing a street run side by side, like a subway map. Every step of a trip shows how long it takes and the time it ends: walk 1 min, done at 1:33; ride 3 stops, 9 min, off at 1:57; walk 6 min, there at 2:03. My ten-search eval only tested what search returns, so it couldn't have caught any of these. The tester could, because they looked at the whole screen.</p>
     </section>
 
     <!-- WEEKLY BUILD LOG (Updated at least twice a week via Git commits) -->
@@ -413,9 +420,9 @@
         <h3>Build 4 · Test & Improve (Due Nov 30)</h3>
         <ul>
           <li><strong>Chosen track:</strong> A, output quality. Bussin's output is its answer to "how do I get there?", and the usage numbers said that answer was where people gave up: 7 testers opened search this week and only I planned a trip.</li>
-          <li><strong>What shipped:</strong> A 10-search eval that runs through the app's own search and trip planner, a 4-rule rubric, and a scoring script (<a href="#eval">results above</a>). It scored 32/40 before and 40/40 after four fixes: NYU buildings by nickname and with typos, search limited to the shuttle area, a message instead of a blank list, and a longer last walk on far trips. 84 automated tests pass, up from 79. TestFlight build 4 carries the fixes. [Fill in: date Apple approved build 4.]</li>
+          <li><strong>What shipped:</strong> A 10-search eval that runs through the app's own search and trip planner, a 4-rule rubric, and a scoring script (<a href="#eval">results above</a>). It scored 32/40 before and 40/40 after four fixes: NYU buildings by nickname and with typos, search limited to the shuttle area, a message instead of a blank list, and a longer last walk on far trips. 84 automated tests pass, up from 79. TestFlight build 4 carries the fixes. The outside tester then flagged three map and trip problems (<a href="#eval">details above</a>), and build 5 fixes all three: buses drawn on their line, routes sharing a street side by side with idle routes faded, and a time on every step of a trip. 100 automated tests pass. Build 5 is uploaded and waiting for Apple's review.</li>
           <li><strong>What broke / changed in PRD:</strong> I was late. I didn't start the eval until the morning it was due, after first drafting this entry as Track B. The eval found bugs no unit test would have, because every piece worked on its own: Apple Maps returned real places, and the planner answered correctly for the place it was given. The failures were in what a rider actually gets for a typo or a nickname. PRD v4 moves the core of the app from trip planning to the stop and route screens, and adds NYU's own place names as a requirement.</li>
-          <li><strong>What I learned:</strong> "Working" and "good" really are different tests. All 79 tests passed while "tandn" sent people to India. I also learned to read the funnel before choosing what to test. Search had a 6-in-7 drop-off, and that's where the bad answers were.</li>
+          <li><strong>What I learned:</strong> "Working" and "good" really are different tests. All 79 tests passed while "tandn" sent people to India. I also learned to read the funnel before choosing what to test. Search had a 6-in-7 drop-off, and that's where the bad answers were. And an eval only sees what it measures. Mine scored search 40/40 while the map was hiding routes and drawing buses in the middle of blocks. One person looking at the whole screen found three problems in five minutes.</li>
           <li><strong>Commits:</strong> Only on Nov 30, so I missed the two-day rule this week.</li>
           <li><strong>Cost & time this week:</strong> $0.00 beyond my Claude subscription. The eval uses Apple Maps, which has no per-request fee. About 2 hours.</li>
         </ul>
