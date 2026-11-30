@@ -1,0 +1,298 @@
+{
+  "ranAt" : "2026-11-30T17:09:37Z",
+  "results" : [
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at 6 Metro Tech Center, 25 min in all (walking takes 63 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "6 Metro Tech Center",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 25
+        }
+      ],
+      "place" : {
+        "lat" : 40.694159999999997,
+        "lon" : -73.986549999999994,
+        "name" : "NYU Tandon School of Engineering",
+        "subtitle" : "6 MetroTech Center, Brooklyn"
+      },
+      "query" : "NYU Tandon",
+      "searchFailed" : false,
+      "suggestionCount" : 1,
+      "suggestions" : [
+        "NYU Tandon School of Engineering | 6 MetroTech Center, Brooklyn"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 4.9000000000000004,
+      "walkMinutes" : 63
+    },
+    {
+      "answer" : "Take Route E: board at 715 Broadway, bus in now, get off at NYU Langone Health, 14 min in all (walking takes 35 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+        "W"
+      ],
+      "options" : [
+        {
+          "alight" : "NYU Langone Health",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "E",
+          "totalMinutes" : 14
+        },
+        {
+          "alight" : "Third Avenue At 30th Street",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "F",
+          "totalMinutes" : 18
+        }
+      ],
+      "place" : {
+        "lat" : 40.7423,
+        "lon" : -73.974299999999999,
+        "name" : "NYU Langone Health (Tisch Hospital)",
+        "subtitle" : "550 1st Ave"
+      },
+      "query" : "NYU Langone Health",
+      "searchFailed" : false,
+      "suggestionCount" : 7,
+      "suggestions" : [
+        "NYU Langone Health (Tisch Hospital) | 550 1st Ave",
+        "NYU Langone Health | 550 1st Ave, New York, NY  10016, United States",
+        "NYU Langone Health - Kimmel Pavilion | 424 E 34th St, New York, NY 10016, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 2.7999999999999998,
+      "walkMinutes" : 35
+    },
+    {
+      "answer" : "Take Route E: board at 715 Broadway, bus in now, get off at 14th St At Irving Place EB, 7 min in all (walking takes 13 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+        "W"
+      ],
+      "options" : [
+        {
+          "alight" : "14th St At Irving Place EB",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "E",
+          "totalMinutes" : 7
+        },
+        {
+          "alight" : "Third Avenue At 14th Street",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "F",
+          "totalMinutes" : 11
+        }
+      ],
+      "place" : {
+        "lat" : 40.7357303,
+        "lon" : -73.990387900000002,
+        "name" : "Union Square Park",
+        "subtitle" : "201 Park Ave S, New York, NY  10003, United States"
+      },
+      "query" : "Union Square",
+      "searchFailed" : false,
+      "suggestionCount" : 5,
+      "suggestions" : [
+        "Union Square Park | 201 Park Ave S, New York, NY  10003, United States",
+        "14 Street–Union Square Station | New York, NY, United States",
+        "Union Square Holiday Market | Union Sq & W 14th St, New York, NY 10003, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 1,
+      "walkMinutes" : 13
+    },
+    {
+      "answer" : "Walk: walking takes 6 min",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 40.730876799999997,
+        "lon" : -73.997603100000006,
+        "name" : "Washington Square Park",
+        "subtitle" : "5 Ave, Waverly Pl., W. 4 St. and Macdougal St., New York, NY 10012, United States"
+      },
+      "query" : "Washington Square Park",
+      "searchFailed" : false,
+      "suggestionCount" : 6,
+      "suggestions" : [
+        "Washington Square Park | 5 Ave, Waverly Pl., W. 4 St. and Macdougal St., New York, NY 10012, United States",
+        "Washington Square Park | 43–48 Washington Square S, New York, NY  10012, United States",
+        "Washington Square Park New York City | 3–15 Washington Square N, New York, NY  10003, United States"
+      ],
+      "verdict" : "walk",
+      "walkKm" : 0.5,
+      "walkMinutes" : 6
+    },
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at Metro Tech Way, 46 min in all (walking takes 86 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "Metro Tech Way",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 46
+        }
+      ],
+      "place" : {
+        "lat" : 40.682630600000003,
+        "lon" : -73.975203500000006,
+        "name" : "Barclays Center",
+        "subtitle" : "620 Atlantic Ave, Brooklyn, NY  11217, United States"
+      },
+      "query" : "Barclays Center",
+      "searchFailed" : false,
+      "suggestionCount" : 4,
+      "suggestions" : [
+        "Barclays Center | 620 Atlantic Ave, Brooklyn, NY  11217, United States",
+        "Barclays Center Parking | 625 Atlantic Ave, Brooklyn, NY 11217, United States",
+        "Atlantic Avenue–Barclays Center Station | New York, NY, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 6.7000000000000002,
+      "walkMinutes" : 86
+    },
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at 6 Metro Tech Center, 25 min in all (walking takes 63 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "6 Metro Tech Center",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 25
+        }
+      ],
+      "place" : {
+        "lat" : 40.694159999999997,
+        "lon" : -73.986549999999994,
+        "name" : "NYU Tandon School of Engineering",
+        "subtitle" : "6 MetroTech Center, Brooklyn"
+      },
+      "query" : "tandn",
+      "searchFailed" : false,
+      "suggestionCount" : 1,
+      "suggestions" : [
+        "NYU Tandon School of Engineering | 6 MetroTech Center, Brooklyn"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 4.9000000000000004,
+      "walkMinutes" : 63
+    },
+    {
+      "answer" : "Take Route E: board at 715 Broadway, bus in now, get off at 14th St At Irving Place EB, 7 min in all (walking takes 11 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+        "W"
+      ],
+      "options" : [
+        {
+          "alight" : "14th St At Irving Place EB",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "E",
+          "totalMinutes" : 7
+        },
+        {
+          "alight" : "Third Avenue At 14th Street",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "F",
+          "totalMinutes" : 7
+        }
+      ],
+      "place" : {
+        "lat" : 40.733449999999998,
+        "lon" : -73.988129999999998,
+        "name" : "Palladium Hall",
+        "subtitle" : "140 E 14th St"
+      },
+      "query" : "palladium",
+      "searchFailed" : false,
+      "suggestionCount" : 3,
+      "suggestions" : [
+        "Palladium Hall | 140 E 14th St",
+        "Palladium Times Square | 1515 Broadway, New York, NY 10036, United States",
+        "Palladium Athletic Facility | 140 E 14th St, New York, NY 10003, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 0.80000000000000004,
+      "walkMinutes" : 11
+    },
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at 6 Metro Tech Center, 25 min in all (walking takes 63 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "6 Metro Tech Center",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 25
+        }
+      ],
+      "place" : {
+        "lat" : 40.694159999999997,
+        "lon" : -73.986549999999994,
+        "name" : "NYU Tandon School of Engineering",
+        "subtitle" : "6 MetroTech Center, Brooklyn"
+      },
+      "query" : "6 metrotech",
+      "searchFailed" : false,
+      "suggestionCount" : 8,
+      "suggestions" : [
+        "NYU Tandon School of Engineering | 6 MetroTech Center, Brooklyn",
+        "6 Metrotech Center | Brooklyn, NY, United States",
+        "Starbucks Coffee Company | 6 Metrotech Center, Brooklyn, NY  11201, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 4.9000000000000004,
+      "walkMinutes" : 63
+    },
+    {
+      "emptyMessage" : "Nothing near NYU's shuttles matches “Boston Logan Airport”. Try a building like Palladium or Tandon, a street address, or a place name.",
+      "query" : "Boston Logan Airport",
+      "searchFailed" : false,
+      "suggestionCount" : 0,
+      "suggestions" : [
+
+      ]
+    },
+    {
+      "emptyMessage" : "Nothing near NYU's shuttles matches “!!!🚌!!!”. Try a building like Palladium or Tandon, a street address, or a place name.",
+      "query" : "!!!🚌!!!",
+      "searchFailed" : false,
+      "suggestionCount" : 0,
+      "suggestions" : [
+
+      ]
+    }
+  ]
+}

@@ -29,12 +29,12 @@ struct SearchView: View {
             if search.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 savedSection("Favorites", saved.favorites, icon: "star.fill")
                 savedSection("Recent", saved.recents.filter { !saved.isFavorite($0) }, icon: "clock")
-            } else if search.failed || lookupFailed {
-                Text("Search isn't reachable right now. Check your connection and try again.")
-                    .foregroundStyle(.secondary)
+            } else if let message = Self.emptyMessage(query: search.query, results: search.results.count,
+                                                      failed: search.failed || lookupFailed, waiting: search.waiting) {
+                Text(message).foregroundStyle(.secondary)
             } else {
                 Section {
-                    ForEach(search.suggestions, id: \.self) { s in
+                    ForEach(search.results, id: \.self) { s in
                         Button { Task { await pick(s) } } label: {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(s.title).foregroundStyle(Color.primary)
@@ -57,6 +57,15 @@ struct SearchView: View {
         }
     }
 
+    /// What the list says instead of suggestions, if anything. Never a blank list: when nothing
+    /// matches, say so and say what to try.
+    static func emptyMessage(query: String, results: Int, failed: Bool, waiting: Bool) -> String? {
+        if failed { return "Search isn't reachable right now. Check your connection and try again." }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard results == 0, !waiting, !q.isEmpty else { return nil }
+        return "Nothing near NYU's shuttles matches “\(q)”. Try a building like Palladium or Tandon, a street address, or a place name."
+    }
+
     @ViewBuilder
     private func savedSection(_ title: String, _ places: [Destination], icon: String) -> some View {
         if !places.isEmpty {
@@ -68,11 +77,12 @@ struct SearchView: View {
         }
     }
 
-    private func pick(_ s: MKLocalSearchCompletion) async {
+    private func pick(_ s: SearchResult) async {
         resolving = true
         defer { resolving = false }
         guard let d = await search.resolve(s) else { lookupFailed = true; return }
         lookupFailed = false
+        if case .nyu = s { Analytics.capture("nyu_place_picked") }   // no name, like every event
         open(d, from: .search)
     }
 

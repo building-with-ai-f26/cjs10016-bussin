@@ -144,6 +144,12 @@
       font-size: 13px;
       color: var(--muted);
     }
+    .table-wrap { overflow-x: auto; margin: 12px 0; }
+    .eval-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    .eval-table th, .eval-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    .eval-table th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .eval-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .eval-table tr.total td { font-weight: 700; border-bottom: none; }
     .shots {
       display: flex;
       flex-wrap: wrap;
@@ -207,7 +213,7 @@
     <!-- LIVING PRD (Updated every week!) -->
     <section id="prd">
       <h2>Living PRD (Product Requirements Document)</h2>
-      <p class="meta">Updated every week as we test with real users and learn what works. v3 · Nov 22, 2026.</p>
+      <p class="meta">Updated every week as we test with real users and learn what works. v4 · Nov 30, 2026.</p>
 
       <h3>1. Target User & The Job to Be Done</h3>
       <p><strong>Who is this for?</strong> NYU undergrad and grad students who use the free NYU shuttles, especially commuters getting to and from campus. My first testers will be my classmates.</p>
@@ -253,10 +259,17 @@
       <ul>
         <li><strong>Where each bus is.</strong> Every four seconds the app reads each bus's position and snaps it onto its route line. Speed is averaged over about two minutes of driving so a red light doesn't swing every estimate, and a reading more than 300 meters off the route gets dropped. (One Route B bus once reported it was in New Hampshire.) On screen, each bus slides to its new spot instead of jumping.</li>
         <li><strong>When it arrives.</strong> The distance left along the route to your stop, divided by that bus's average speed. Loops wrap around, and a bus that just passed your stop correctly shows a long wait.</li>
-        <li><strong>Ride or walk.</strong> Type any address or place and Apple Maps finds it. For each running route the app picks the stops that give the shortest total trip, then asks Apple Maps for the real walking times to and from those stops (at most 9 requests per trip) and compares the result with walking the whole way. If walking wins, it says so.</li>
+        <li><strong>Ride or walk.</strong> Type any address or place. NYU buildings come up first by the names students use (Palladium, Third North, Tandon), even with a typo, and Apple Maps fills in the rest, limited to where the shuttles run. For each running route the app picks the stops that give the shortest total trip, then asks Apple Maps for the real walking times to and from those stops (at most 9 requests per trip) and compares the result with walking the whole way. If walking wins, it says so. When walking the whole way would take over 45 minutes, a plan may end with up to a 30-minute walk from the last stop instead of 20, so a trip like Barclays Center gets Route A instead of "no shuttle".</li>
         <li><strong>What stays on the phone.</strong> Favorites and recent places. Usage counts go to PostHog as named events such as <code>trip_planned</code>, which records the route and the two stops. They never include a place name, an address, or coordinates.</li>
         <li><strong>Go mode.</strong> After you tap Go, the app checks your location and the buses every 2 seconds. It decides you're aboard once you've been beside a bus for two readings after it pulls away, counts the stops, and buzzes one stop before yours. Location runs in the background only during a Go trip, which ends on its own if you never board or walk off and forget it.</li>
-        <li><strong>How I know it works.</strong> 79 automated tests cover the feed parsing, the arrival math, the trip planner, Go's step-by-step trip logic, and the notices. The screens I check in the simulator and on my own phone.</li>
+        <li><strong>How I know it works.</strong> 84 automated tests cover the feed parsing, the arrival math, the trip planner, Go's step-by-step trip logic, search matching, and the notices. A separate 10-search eval checks the whole answer against live Apple Maps (see the Build 4 eval). The screens I check in the simulator and on my own phone.</li>
+      </ul>
+
+      <h3>What Testing Changed (v4)</h3>
+      <ul>
+        <li><strong>The core workflow is the stop and route screens, not trip planning.</strong> Of the 11 people who've opened the beta, 10 looked at a stop and 9 at a route. 7 opened search, and only I planned a trip. I had treated "type a place, get ride or walk" as the heart of the app. For now, the heart is "when is my bus coming?"</li>
+        <li><strong>Search was the leak, and part of it was bad answers.</strong> The Build 4 eval found a typo sending riders to India, "palladium" finding a nightclub instead of the dorm, a blank list for nonsense, and "no shuttle" for a trip Route A can do. All four are fixed (32/40 to 40/40 on the same ten searches). Whether riders now finish a trip plan is the next thing to measure: the same funnel, a week after build 4 reaches testers.</li>
+        <li><strong>New requirement: Bussin has to know NYU's own names.</strong> Students say "Palladium" and "Third North", not street addresses. Apple Maps doesn't know those, so Bussin carries its own list of buildings.</li>
       </ul>
 
       <h3>Hosting, Data & Security (v3)</h3>
@@ -279,8 +292,8 @@
           <div class="stat-value">$0.00 marginal, about $0.008 with the Apple fee spread out</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">User Evidence (as of Build 3)</div>
-          <div class="stat-value">The beta has been public since Nov 19. TestFlight shows 1 install of build 2 (11 sessions), which I believe is my own phone. Outside testers start with my pod on Nov 24.</div>
+          <div class="stat-label">User Evidence (as of Build 4)</div>
+          <div class="stat-value">11 people have opened the TestFlight beta, me included, 7 of them this week. 10 looked at a stop and 9 at a route. 7 opened search, and only 1 (me) planned a trip.</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">Sponsor Call (Week 6)</div>
@@ -297,6 +310,63 @@
         <li><strong>AI at runtime:</strong> none. The app makes no AI calls, so cost doesn't climb as people use it.</li>
       </ul>
       <p>The one fixed cost is the $99 a year Apple Developer Program, or $8.25 a month. At 1,000 runs a month that is about $0.008 per run, and it falls as use grows. What does grow with use is the load on Passio: the 25 requests a second from 100 simultaneous riders. If that becomes a problem, I would put a small relay of my own between the phones and Passio, asking Passio once every four seconds and answering every phone from that. I haven't priced it.</p>
+    </section>
+
+    <!-- BUILD 4 EVAL -->
+    <section id="eval">
+      <h2>Build 4 Eval: Does Bussin Give the Right Answer?</h2>
+      <p class="meta">Track A, output quality · Nov 30, 2026 · The runner, the ten cases, and the scoring script are in the repo under <code>tools/eval/</code> and <code>ios/BussinTests/SearchEvalTests.swift</code>.</p>
+      <p><strong>Why search.</strong> Bussin's output is its answer to "how do I get there?": you type a place, pick a suggestion, and it says ride or walk. TestFlight usage pointed straight at that flow. 7 of the 11 people who've opened the beta opened search, and only one of them, me, picked a place and planned a trip. So I tested what search and the planner actually hand back.</p>
+
+      <h3>The rubric</h3>
+      <ol>
+        <li><strong>Right place first.</strong> The top suggestion is the place you meant. If nothing sensible near the shuttles matches, it doesn't hand you a wrong place.</li>
+        <li><strong>Never stuck.</strong> The place is in the first three rows, or the screen says why not and what to try. Never a blank list.</li>
+        <li><strong>Right call.</strong> Ride, walk, or "no shuttle goes there" matches what someone who knows the shuttles would do.</li>
+        <li><strong>Specific.</strong> The answer names the route, where to get on and off, and the minutes, or gives the walk time or a plain reason.</li>
+      </ol>
+
+      <h3>How it ran</h3>
+      <p>Ten searches from 715 Broadway (where Bussin starts when location is off): five normal, three messy, two meant to break it. Each one goes through the app's own search and trip planner, using live Apple Maps. To keep before and after comparable, the buses are fixed: one on each weekday route, at the start of its loop. A script scores each answer against the rubric, 4 points per search, 40 in all.</p>
+
+      <h3>Scorecard</h3>
+      <div class="table-wrap">
+        <table class="eval-table">
+          <thead><tr><th>#</th><th>Typed</th><th>Kind</th><th>Before</th><th>After</th><th>What changed</th></tr></thead>
+          <tbody>
+            <tr><td class="num">1</td><td><code>NYU Tandon</code></td><td>normal</td><td class="num">4</td><td class="num">4</td><td></td></tr>
+            <tr><td class="num">2</td><td><code>NYU Langone Health</code></td><td>normal</td><td class="num">4</td><td class="num">4</td><td></td></tr>
+            <tr><td class="num">3</td><td><code>Union Square</code></td><td>normal</td><td class="num">4</td><td class="num">4</td><td></td></tr>
+            <tr><td class="num">4</td><td><code>Washington Square Park</code></td><td>normal</td><td class="num">4</td><td class="num">4</td><td></td></tr>
+            <tr><td class="num">5</td><td><code>Barclays Center</code></td><td>normal</td><td class="num">3</td><td class="num">4</td><td>Said the shuttles don't go there. Now: Route A to MetroTech, then a 25-minute walk.</td></tr>
+            <tr><td class="num">6</td><td><code>tandn</code></td><td>messy (typo)</td><td class="num">1</td><td class="num">4</td><td>Top result was Tandni, a village in India. Now: NYU Tandon.</td></tr>
+            <tr><td class="num">7</td><td><code>palladium</code></td><td>messy (nickname)</td><td class="num">2</td><td class="num">4</td><td>Top result was the Times Square nightclub. Now: Palladium Hall.</td></tr>
+            <tr><td class="num">8</td><td><code>6 metrotech</code></td><td>messy (half an address)</td><td class="num">4</td><td class="num">4</td><td></td></tr>
+            <tr><td class="num">9</td><td><code>Boston Logan Airport</code></td><td>adversarial (388 km away)</td><td class="num">4</td><td class="num">4</td><td>Both honest. Before it found Logan and said no shuttle goes there; now it says nothing near NYU's shuttles matches.</td></tr>
+            <tr><td class="num">10</td><td><code>!!!🚌!!!</code></td><td>adversarial (nonsense)</td><td class="num">2</td><td class="num">4</td><td>Was a blank list. Now it says nothing matches and what to try.</td></tr>
+            <tr class="total"><td></td><td>Total</td><td></td><td class="num">32/40</td><td class="num">40/40</td><td>Right place first went from 8 to 10, never stuck 8 to 10, right call 7 to 10, specific 9 to 10.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>What I changed</h3>
+      <ul>
+        <li><strong>NYU buildings by the names students use.</strong> 24 buildings, including the dorms, Bobst, Stern, Tandon, and Langone, show up first in search. They match by nickname ("palladium", "third north", "uhall") and tolerate a one-letter typo ("tandn"). I pulled each address's coordinates from Apple Maps instead of typing them in.</li>
+        <li><strong>Search stays near the shuttles.</strong> Apple's suggestions are limited to the area the shuttles cover, so a typo can't land on another continent.</li>
+        <li><strong>No blank lists.</strong> When nothing matches, the screen says so and suggests what to type.</li>
+        <li><strong>Far trips can end with a longer walk.</strong> When walking the whole way would take over 45 minutes, the planner now allows up to a 30-minute walk from the last stop instead of 20. Barclays Center went from "the shuttles don't go near there" to Route A plus a 25-minute walk: 46 minutes instead of 86.</li>
+      </ul>
+
+      <h3>What this doesn't prove</h3>
+      <ul>
+        <li>I fixed the exact failures these ten searches found, so 40/40 partly measures the fix fitting the test. A fresh set of searches would likely find new problems.</li>
+        <li>Buses sat in fixed spots and walks were straight-line estimates. Live buses move, and the app uses real Apple Maps walking times.</li>
+        <li>Union Square is a 13-minute walk, and Bussin says to take the bus because one is sitting at 715 Broadway in this setup. I scored either answer as right there.</li>
+        <li>A real place far away, like Logan Airport, no longer comes up in search at all. I think "nothing near NYU's shuttles matches" is clearer than a 388 km "no shuttle goes there", but it's a trade.</li>
+      </ul>
+
+      <h3>Outside check</h3>
+      <p>[Fill in: who looked at the after results (an NYU student outside class), what they said works, and what still feels off.]</p>
     </section>
 
     <!-- WEEKLY BUILD LOG (Updated at least twice a week via Git commits) -->
@@ -340,12 +410,14 @@
       </div>
 
       <div class="log-entry">
-        <h3>Build 4 · Test.py: Choose Track A or Track B (Due Nov 30)</h3>
+        <h3>Build 4 · Test & Improve (Due Nov 30)</h3>
         <ul>
-          <li><strong>Chosen track:</strong> [A: 10-case domain eval and one outside target-user review; OR B: 3–5 outside users and replay findings]</li>
-          <li><strong>Results and improvements:</strong> [Before/after evidence; for Track B, fixes to the top three friction points]</li>
-          <li><strong>PRD v4 changes:</strong> [What the evidence changed]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>Chosen track:</strong> A, output quality. Bussin's output is its answer to "how do I get there?", and the usage numbers said that answer was where people gave up: 7 testers opened search this week and only I planned a trip.</li>
+          <li><strong>What shipped:</strong> A 10-search eval that runs through the app's own search and trip planner, a 4-rule rubric, and a scoring script (<a href="#eval">results above</a>). It scored 32/40 before and 40/40 after four fixes: NYU buildings by nickname and with typos, search limited to the shuttle area, a message instead of a blank list, and a longer last walk on far trips. 84 automated tests pass, up from 79. TestFlight build 4 carries the fixes. [Fill in: date Apple approved build 4.]</li>
+          <li><strong>What broke / changed in PRD:</strong> I was late. I didn't start the eval until the morning it was due, after first drafting this entry as Track B. The eval found bugs no unit test would have, because every piece worked on its own: Apple Maps returned real places, and the planner answered correctly for the place it was given. The failures were in what a rider actually gets for a typo or a nickname. PRD v4 moves the core of the app from trip planning to the stop and route screens, and adds NYU's own place names as a requirement.</li>
+          <li><strong>What I learned:</strong> "Working" and "good" really are different tests. All 79 tests passed while "tandn" sent people to India. I also learned to read the funnel before choosing what to test. Search had a 6-in-7 drop-off, and that's where the bad answers were.</li>
+          <li><strong>Commits:</strong> Only on Nov 30, so I missed the two-day rule this week.</li>
+          <li><strong>Cost & time this week:</strong> $0.00 beyond my Claude subscription. The eval uses Apple Maps, which has no per-request fee. [Fill in: hours.]</li>
         </ul>
       </div>
 

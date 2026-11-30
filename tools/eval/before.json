@@ -1,0 +1,294 @@
+{
+  "ranAt" : "2026-11-30T17:05:43Z",
+  "results" : [
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at 6 Metro Tech Center, 25 min in all (walking takes 63 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "6 Metro Tech Center",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 25
+        }
+      ],
+      "place" : {
+        "lat" : 40.694110299999998,
+        "lon" : -73.986611400000001,
+        "name" : "NYU Tandon School of Engineering",
+        "subtitle" : "6 Metrotech Center, Brooklyn, NY 11201, United States"
+      },
+      "query" : "NYU Tandon",
+      "searchFailed" : false,
+      "suggestionCount" : 2,
+      "suggestions" : [
+        "NYU Tandon School of Engineering | 6 Metrotech Center, Brooklyn, NY 11201, United States",
+        "NYU Tandon School of Engineering | 311 Bridge St, Brooklyn, NY  11201, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 4.9000000000000004,
+      "walkMinutes" : 63
+    },
+    {
+      "answer" : "Take Route E: board at 715 Broadway, bus in now, get off at NYU Langone Health, 14 min in all (walking takes 36 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+        "W"
+      ],
+      "options" : [
+        {
+          "alight" : "NYU Langone Health",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "E",
+          "totalMinutes" : 14
+        },
+        {
+          "alight" : "Third Avenue At 30th Street",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "F",
+          "totalMinutes" : 19
+        }
+      ],
+      "place" : {
+        "lat" : 40.742193,
+        "lon" : -73.9739553,
+        "name" : "NYU Langone Health",
+        "subtitle" : "550 1st Ave, New York, NY  10016, United States"
+      },
+      "query" : "NYU Langone Health",
+      "searchFailed" : false,
+      "suggestionCount" : 6,
+      "suggestions" : [
+        "NYU Langone Health | 550 1st Ave, New York, NY  10016, United States",
+        "NYU Langone Health - Kimmel Pavilion | 424 E 34th St, New York, NY 10016, United States",
+        "NYU Langone Health - Tisch Hospital | 550 1st Ave, New York, NY  10016, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 2.7999999999999998,
+      "walkMinutes" : 36
+    },
+    {
+      "answer" : "Take Route E: board at 715 Broadway, bus in now, get off at 14th St At Irving Place EB, 7 min in all (walking takes 13 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+        "W"
+      ],
+      "options" : [
+        {
+          "alight" : "14th St At Irving Place EB",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "E",
+          "totalMinutes" : 7
+        },
+        {
+          "alight" : "Third Avenue At 14th Street",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "F",
+          "totalMinutes" : 11
+        }
+      ],
+      "place" : {
+        "lat" : 40.7357303,
+        "lon" : -73.990387900000002,
+        "name" : "Union Square Park",
+        "subtitle" : "201 Park Ave S, New York, NY  10003, United States"
+      },
+      "query" : "Union Square",
+      "searchFailed" : false,
+      "suggestionCount" : 7,
+      "suggestions" : [
+        "Union Square Park | 201 Park Ave S, New York, NY  10003, United States",
+        "14 Street–Union Square Station | New York, NY, United States",
+        "Union Square Cafe | 101 E 19th St, New York, NY 10003, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 1,
+      "walkMinutes" : 13
+    },
+    {
+      "answer" : "Walk: walking takes 6 min",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 40.730876799999997,
+        "lon" : -73.997603100000006,
+        "name" : "Washington Square Park",
+        "subtitle" : "5 Ave, Waverly Pl., W. 4 St. and Macdougal St., New York, NY 10012, United States"
+      },
+      "query" : "Washington Square Park",
+      "searchFailed" : false,
+      "suggestionCount" : 7,
+      "suggestions" : [
+        "Washington Square Park | 5 Ave, Waverly Pl., W. 4 St. and Macdougal St., New York, NY 10012, United States",
+        "Washington Square Park | 43–48 Washington Square S, New York, NY  10012, United States",
+        "Washington Square Park Dog Run | 52 Washington Square S, New York, NY 10012, United States"
+      ],
+      "verdict" : "walk",
+      "walkKm" : 0.5,
+      "walkMinutes" : 6
+    },
+    {
+      "answer" : "The shuttles don't go near there",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 40.682630600000003,
+        "lon" : -73.975203500000006,
+        "name" : "Barclays Center",
+        "subtitle" : "620 Atlantic Ave, Brooklyn, NY  11217, United States"
+      },
+      "query" : "Barclays Center",
+      "searchFailed" : false,
+      "suggestionCount" : 4,
+      "suggestions" : [
+        "Barclays Center | 620 Atlantic Ave, Brooklyn, NY  11217, United States",
+        "Barclays Center Parking | 625 Atlantic Ave, Brooklyn, NY 11217, United States",
+        "Atlantic Avenue–Barclays Center Station | New York, NY, United States"
+      ],
+      "verdict" : "tooFar",
+      "walkKm" : 6.7000000000000002,
+      "walkMinutes" : 86
+    },
+    {
+      "answer" : "The shuttles don't go near there",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 32.312609299999998,
+        "lon" : 75.919301300000001,
+        "name" : "Tandni",
+        "subtitle" : "Himachal Pradesh, India"
+      },
+      "query" : "tandn",
+      "searchFailed" : false,
+      "suggestionCount" : 4,
+      "suggestions" : [
+        "Tandni, Kangra | Himachal Pradesh, India",
+        "T and N Country Gardens | 341 Sharrott Ave, Staten Island, NY  10309, United States",
+        "Jangal Tandnusar Ktian, Kangra | Himachal Pradesh, India"
+      ],
+      "verdict" : "tooFar",
+      "walkKm" : 15851.299999999999,
+      "walkMinutes" : 203221
+    },
+    {
+      "answer" : "The shuttles don't go near there",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 40.757846999999998,
+        "lon" : -73.986358999999993,
+        "name" : "Palladium Times Square",
+        "subtitle" : "1515 Broadway, New York, NY 10036, United States"
+      },
+      "query" : "palladium",
+      "searchFailed" : false,
+      "suggestionCount" : 3,
+      "suggestions" : [
+        "Palladium Times Square | 1515 Broadway, New York, NY 10036, United States",
+        "Palladium Hall | 140 E 14th St, New York, NY 10003, United States",
+        "Palladium Athletic Facility | 140 E 14th St, New York, NY 10003, United States"
+      ],
+      "verdict" : "tooFar",
+      "walkKm" : 4.0999999999999996,
+      "walkMinutes" : 52
+    },
+    {
+      "answer" : "Take Route A: board at 715 Broadway, bus in now, get off at 6 Metro Tech Center, 25 min in all (walking takes 63 min)",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+        {
+          "alight" : "6 Metro Tech Center",
+          "board" : "715 Broadway",
+          "busInMinutes" : 0,
+          "route" : "A",
+          "totalMinutes" : 25
+        }
+      ],
+      "place" : {
+        "lat" : 40.694158000000002,
+        "lon" : -73.9865475,
+        "name" : "6 Metrotech Center",
+        "subtitle" : "Brooklyn, NY, United States"
+      },
+      "query" : "6 metrotech",
+      "searchFailed" : false,
+      "suggestionCount" : 8,
+      "suggestions" : [
+        "6 Metrotech Center | Brooklyn, NY, United States",
+        "NYU Tandon School of Engineering | 6 Metrotech Center, Brooklyn, NY 11201, United States",
+        "Starbucks Coffee Company | 6 Metrotech Center, Brooklyn, NY  11201, United States"
+      ],
+      "verdict" : "shuttle",
+      "walkKm" : 4.9000000000000004,
+      "walkMinutes" : 63
+    },
+    {
+      "answer" : "The shuttles don't go near there",
+      "emptyMessage" : null,
+      "idleRoutes" : [
+
+      ],
+      "options" : [
+
+      ],
+      "place" : {
+        "lat" : 42.366566499999998,
+        "lon" : -71.016461800000002,
+        "name" : "Boston Logan Airport",
+        "subtitle" : "1 Harborside Dr, Boston, MA 02128, United States"
+      },
+      "query" : "Boston Logan Airport",
+      "searchFailed" : false,
+      "suggestionCount" : 9,
+      "suggestions" : [
+        "Boston Logan Airport | 1 Harborside Dr, Boston, MA 02128, United States",
+        "Logan Airport Terminal B | East Boston, MA, United States",
+        "Logan Airport Terminal A | East Boston, MA, United States"
+      ],
+      "verdict" : "tooFar",
+      "walkKm" : 387.69999999999999,
+      "walkMinutes" : 4970
+    },
+    {
+      "emptyMessage" : null,
+      "query" : "!!!🚌!!!",
+      "searchFailed" : false,
+      "suggestionCount" : 0,
+      "suggestions" : [
+
+      ]
+    }
+  ]
+}
