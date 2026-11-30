@@ -9,7 +9,23 @@ struct TrackedBus: Identifiable {
     /// Which way the bus is going, degrees clockwise from north: the way its route runs where it is.
     /// Nil while that's unclear (a street the route uses both ways, and the bus hasn't moved yet).
     var heading: Double? = nil
+    /// How far the GPS point is from the route, at the spot the tracker matched. City GPS drifts
+    /// 30 to 100 m between tall buildings; much more than that and the bus has left its route.
+    var offRouteMeters = 0.0
     var id: Int { bus.id }
+
+    /// Closer than this, the map draws the bus on its line instead of at the drifting GPS point.
+    static let onLineWithin = 60.0
+
+    /// Farther than `onLineWithin` from its route: on a break, detoured, or heading to the garage.
+    var isOffRoute: Bool { offRouteMeters > Self.onLineWithin }
+
+    /// Where the map draws the bus: on its route line, on the side of the street the tracker picked,
+    /// unless it's off its route, in which case it's drawn where it really is.
+    func mapCoordinate(on g: RouteGeometry?) -> CLLocationCoordinate2D {
+        guard let g, !isOffRoute else { return bus.coordinate }
+        return g.pointCoordinate(at: distanceAlong)
+    }
 }
 
 /// Keeps short per-bus history so speed can be learned. Value type on purpose:
@@ -78,7 +94,8 @@ struct BusTracker {
             }
             memory[bus.id] = Memory(distance: proj.distanceAlong, time: now, speed: speed, sure: sure, anchor: anchor)
             out.append(TrackedBus(bus: bus, distanceAlong: proj.distanceAlong, speed: speed,
-                                  heading: sure ? g.direction(at: proj.distanceAlong) : nil))
+                                  heading: sure ? g.direction(at: proj.distanceAlong) : nil,
+                                  offRouteMeters: proj.offsetMeters))
         }
         return out.sorted { $0.id < $1.id }
     }

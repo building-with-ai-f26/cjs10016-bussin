@@ -51,7 +51,7 @@ struct MapScreen: View {
             ForEach(store.routes) { route in
                 MapPolyline(coordinates: route.coordinates)
                     .stroke(Color(hex: route.colorHex).opacity(routeOpacity(route.id)),
-                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                            style: StrokeStyle(lineWidth: isIdle(route.id) ? 3 : 4, lineCap: .round, lineJoin: .round))
             }
 
             // On a trip, the stretch you'd actually ride, bold over its faded route.
@@ -81,8 +81,10 @@ struct MapScreen: View {
 
             ForEach(store.trackedBuses + demoBuses) { tracked in
                 let bus = tracked.bus
-                Annotation("Bus \(bus.number)", coordinate: bus.coordinate) {
-                    GlidingMarker(coordinate: bus.coordinate, proxy: proxy) {
+                // On its line, not at the GPS point, which drifts into the middle of blocks.
+                let spot = tracked.mapCoordinate(on: store.geometries[bus.routeId])
+                Annotation("Bus \(bus.number)", coordinate: spot) {
+                    GlidingMarker(coordinate: spot, proxy: proxy) {
                     Button { path = [.bus(bus.id)] } label: {
                         BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
                                   colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
@@ -94,7 +96,7 @@ struct MapScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Route \(store.route(for: bus.routeId)?.letter ?? "") bus \(bus.number)")
-                    .opacity(busDimmed(bus) ? 0.2 : 1)
+                    .opacity(busDimmed(bus) ? 0.2 : tracked.isOffRoute ? 0.45 : 1)
                     }
                 }
                 .annotationTitles(.hidden)
@@ -331,7 +333,15 @@ struct MapScreen: View {
     /// Full color normally; faded behind the ride stretch on a trip; nearly gone when another route is in focus.
     private func routeOpacity(_ id: String) -> Double {
         if tripRide?.routeId == id { return 0.3 }
-        return isDimmed(route: id) ? 0.15 : 1
+        if isDimmed(route: id) { return 0.15 }
+        return isIdle(id) ? 0.25 : 1
+    }
+
+    /// No bus out on this route right now (Route W on a weekday), so it shouldn't cover the routes
+    /// you can ride. Not when you've opened that route, and not when no buses are out at all.
+    private func isIdle(_ id: String) -> Bool {
+        guard !store.trackedBuses.isEmpty, !store.hasBuses(id) else { return false }
+        return !(focusedRouteIds?.contains(id) ?? false)
     }
 
     private func busDimmed(_ bus: LiveBus) -> Bool {
