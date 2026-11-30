@@ -200,4 +200,56 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(s.update(me: g.pointCoordinate(at: 2000), buses: [], now: at(16 + 30 * 60 + 1)), [.timedOut])
         XCTAssertEqual(s.timedOutBecause, .longWalkAfterRide)
     }
+    // MARK: - A time on every step (Nov 30)
+
+    func testBeforeBoardingEachStepStartsWhenTheOneBeforeEnds() throws {
+        var s = try session()
+        let me = beside(0, meters: 100)                                    // about a 96 s walk
+        _ = s.update(me: me, buses: [bus(1, at: 3000)], now: at(4))      // bus 1000 m out at 5 m/s: 200 s
+        let t = s.legTimes(now: at(4), me: me)
+        let walk = Walk.seconds(me, g.pointCoordinate(at: 0))
+        XCTAssertEqual(try XCTUnwrap(t[0].seconds), walk, accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(t[0].endsAt).timeIntervalSince(at(4)), walk, accuracy: 0.1)
+        // The ride starts when the bus comes (200 s, later than the walk), then takes the planned 400 s.
+        XCTAssertEqual(try XCTUnwrap(t[1].endsAt).timeIntervalSince(at(4)), 200 + 400, accuracy: 1)
+        // Then the planned 60 s walk.
+        XCTAssertEqual(try XCTUnwrap(t[2].endsAt).timeIntervalSince(at(4)), 200 + 400 + 60, accuracy: 1)
+        XCTAssertTrue(t.allSatisfy { $0.doneAt == nil })
+
+        // From farther away the walk outlasts the bus, so the ride starts when you get there.
+        let far = beside(0, meters: 300)
+        let late = s.legTimes(now: at(4), me: far)
+        XCTAssertEqual(try XCTUnwrap(late[1].endsAt).timeIntervalSince(at(4)), Walk.seconds(far, g.pointCoordinate(at: 0)) + 400, accuracy: 1)
+    }
+
+    func testOnceAboardTheRideUsesTheLiveTimeAndTheWalkIsDone() throws {
+        var s = try session()
+        _ = s.update(me: beside(0, meters: 5), buses: [bus(1, at: 0)], now: at(4))
+        _ = s.update(me: g.pointCoordinate(at: 60), buses: [bus(1, at: 60)], now: at(8))
+        _ = s.update(me: g.pointCoordinate(at: 1050), buses: [bus(1, at: 1050)], now: at(12))
+        XCTAssertTrue(s.isAboard)
+        let t = s.legTimes(now: at(12), me: g.pointCoordinate(at: 1050))
+        XCTAssertNil(t[0].endsAt)
+        XCTAssertNotNil(t[0].doneAt, "the walk to the stop finished when you boarded")
+        XCTAssertEqual(try XCTUnwrap(t[1].seconds), try XCTUnwrap(s.rideSecondsLeft), accuracy: 0.1)
+        XCTAssertEqual(try XCTUnwrap(t[2].endsAt).timeIntervalSince(try XCTUnwrap(t[1].endsAt)), 60, accuracy: 0.1)
+    }
+
+    func testOnceThereEveryStepIsDoneWithItsTime() throws {
+        var s = try session()
+        _ = s.update(me: beside(0, meters: 5), buses: [bus(1, at: 0)], now: at(4))
+        _ = s.update(me: g.pointCoordinate(at: 60), buses: [bus(1, at: 60)], now: at(8))
+        _ = s.update(me: g.pointCoordinate(at: 1050), buses: [bus(1, at: 1050)], now: at(12))
+        _ = s.update(me: g.pointCoordinate(at: 1995), buses: [bus(1, at: 1995)], now: at(16))
+        XCTAssertEqual(s.update(me: destination, buses: [], now: at(90)), [.arrived])
+        let t = s.legTimes(now: at(100), me: destination)
+        XCTAssertEqual(t.map(\.doneAt), [at(8), at(16), at(90)])
+        XCTAssertTrue(t.allSatisfy { $0.endsAt == nil && $0.seconds == nil })
+    }
+
+    func testThePlannedStepsEndInOrder() {
+        let o = option()
+        XCTAssertEqual(o.stepEnds(), [120, 600, 660])
+        XCTAssertEqual(o.stepEnds(leaving: 30), [150, 600, 660], "arrive by: you set off later")
+    }
 }

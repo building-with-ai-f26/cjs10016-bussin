@@ -232,10 +232,21 @@ struct TripView: View {
         let board = store.stop(o.boardStopId)?.name ?? "the stop"
         let alight = store.stop(o.alightStopId)?.name ?? "your stop"
         let route = store.route(for: o.routeId)?.name ?? "the shuttle"
-        Label("Walk \(Fmt.minutes(o.walkToStop)) to \(board)", systemImage: "figure.walk")
-        Label("Ride \(route) \(o.stopCount) \(o.stopCount == 1 ? "stop" : "stops") to \(alight) · \(Fmt.minutes(o.ride))",
-              systemImage: "bus.fill")
-        Label("Walk \(Fmt.minutes(o.walkFromStop)) to \(destination.name)", systemImage: "figure.walk")
+        let ends = o.stepEnds(leaving: arriveMode ? o.leaveIn : 0)
+        step("Walk \(Fmt.minutes(o.walkToStop)) to \(board)", icon: "figure.walk", endsIn: ends[0])
+        step("Ride \(route) \(o.stopCount) \(o.stopCount == 1 ? "stop" : "stops") to \(alight) · \(Fmt.minutes(o.ride))",
+             icon: "bus.fill", endsIn: ends[1])
+        step("Walk \(Fmt.minutes(o.walkFromStop)) to \(destination.name)", icon: "figure.walk", endsIn: ends[2])
+    }
+
+    /// A step of the plan, with the clock time it ends on the right.
+    private func step(_ text: String, icon: String, endsIn seconds: Double) -> some View {
+        HStack {
+            Label(text, systemImage: icon)
+            Spacer(minLength: 8)
+            Text(Fmt.clock(Date.now.addingTimeInterval(seconds)))
+                .font(.subheadline.monospacedDigit()).foregroundStyle(Color.secondary)
+        }
     }
 
     /// Why there's no shuttle. When a running route does stop near the place, the trouble is the

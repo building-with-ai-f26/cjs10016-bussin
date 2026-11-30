@@ -77,6 +77,9 @@ struct TripPlanner {
         var id: String { routeId }
         /// How long until you'd need to start walking to the stop to make this bus. Zero means now.
         var leaveIn: Double { max(0, busArrives - walkToStop - TripPlanner.boardingBuffer) }
+        /// Seconds from now when each step ends: reaching the stop, getting off, arriving.
+        /// `leaving` is when you set off (later than now with "arrive by").
+        func stepEnds(leaving: Double = 0) -> [Double] { [leaving + walkToStop, busArrives + ride, total] }
     }
 
     enum Verdict { case shuttle, walk, tooFar }
