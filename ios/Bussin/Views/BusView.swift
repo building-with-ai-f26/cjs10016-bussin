@@ -9,6 +9,13 @@ struct BusView: View {
         List {
             if let tb = store.trackedBuses.first(where: { $0.id == busId }),
                let route = store.route(for: tb.bus.routeId) {
+                if tb.isOffRoute {
+                    Section {
+                        Label("Off its route right now, about \(Fmt.distance(tb.offRouteMeters)) away. It may be on a break or heading to the garage.",
+                              systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if let riders = tb.bus.ridersAboard, let cap = tb.bus.capacity, cap > 0 {
                     Section {
                         HStack(spacing: 12) {

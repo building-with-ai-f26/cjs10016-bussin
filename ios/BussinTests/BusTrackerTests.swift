@@ -80,4 +80,39 @@ final class BusTrackerTests: XCTestCase {
         let tracked = tracker.update(buses: [nh], geometries: gs, at: .now)
         XCTAssertTrue(tracked.isEmpty, "a bus 300+ m off its route is a GPS glitch, not a bus")
     }
+    // MARK: - Drawing the bus on its line (Nov 30: markers sat in the middle of blocks)
+
+    func testTheTrackerRecordsHowFarTheGPSPointIsFromTheRoute() throws {
+        let gs = try geometries()
+        let g = try XCTUnwrap(gs["74769"])
+        let onLine = g.pointCoordinate(at: 400)
+        let drifted = CLLocationCoordinate2D(latitude: onLine.latitude + 30 / 111_132, longitude: onLine.longitude)
+        var tracker = BusTracker()
+        let t = try XCTUnwrap(tracker.update(buses: [mkBus(1, "74769", at: drifted)], geometries: gs,
+                                             at: Date(timeIntervalSince1970: 0)).first)
+        XCTAssertEqual(t.offRouteMeters, g.project(drifted).offsetMeters, accuracy: 0.5)
+        XCTAssertGreaterThan(t.offRouteMeters, 0)
+        XCTAssertLessThanOrEqual(t.offRouteMeters, 30.5)
+    }
+
+    func testABusNearItsRouteIsDrawnOnTheLine() throws {
+        let g = try XCTUnwrap(try geometries()["74769"])
+        let onLine = g.pointCoordinate(at: 400)
+        let drifted = CLLocationCoordinate2D(latitude: onLine.latitude + 40 / 111_132, longitude: onLine.longitude)
+        let t = TrackedBus(bus: mkBus(1, "74769", at: drifted), distanceAlong: 400, speed: 4, offRouteMeters: 40)
+        XCTAssertFalse(t.isOffRoute)
+        let drawn = t.mapCoordinate(on: g)
+        XCTAssertEqual(drawn.latitude, onLine.latitude, accuracy: 1e-7)
+        XCTAssertEqual(drawn.longitude, onLine.longitude, accuracy: 1e-7)
+        XCTAssertLessThan(g.project(drawn).offsetMeters, 0.5)
+    }
+
+    func testABusFarOffItsRouteIsDrawnWhereItReallyIs() throws {
+        let g = try XCTUnwrap(try geometries()["74769"])
+        let gps = CLLocationCoordinate2D(latitude: 40.7305, longitude: -73.9980)
+        let t = TrackedBus(bus: mkBus(1, "74769", at: gps), distanceAlong: 400, speed: 4, offRouteMeters: 150)
+        XCTAssertTrue(t.isOffRoute)
+        XCTAssertEqual(t.mapCoordinate(on: g).latitude, gps.latitude)
+        XCTAssertEqual(t.mapCoordinate(on: nil).longitude, gps.longitude, "no route shape: GPS point")
+    }
 }
