@@ -30,6 +30,14 @@ typealias WalkLookup = (CLLocationCoordinate2D, CLLocationCoordinate2D) -> WalkL
 struct TripPlanner {
     static let maxWalkToStop = 12 * 60.0      // won't send you further than this to board
     static let maxWalkFromStop = 20 * 60.0    // or further than this after getting off
+    /// ...unless walking the whole way is out of the question. A 25-minute walk from MetroTech to
+    /// Barclays Center still beats an 86-minute walk from Washington Square.
+    static let maxWalkFromStopWhenFar = 30 * 60.0
+
+    /// How far past the last stop a plan may send you, given how long walking the whole way would take.
+    static func walkFromStopLimit(from origin: CLLocationCoordinate2D, to dest: CLLocationCoordinate2D) -> Double {
+        Walk.seconds(origin, dest) > tooFarToWalk ? maxWalkFromStopWhenFar : maxWalkFromStop
+    }
     static let boardingBuffer = 30.0          // be at the stop this long before the bus
     static let mustBeatWalkingBy = 60.0       // to be the recommendation, a shuttle must save at least a minute
     /// A shuttle can still be offered when it's this much slower than walking: people ride to stay
@@ -195,7 +203,7 @@ struct TripPlanner {
                 guard let alightStop = stops[a.stopId] else { continue }
                 let real2 = walks(alightStop.coordinate, dest)
                 let w2 = real2?.seconds ?? Walk.seconds(alightStop.coordinate, dest)
-                guard w2 <= Self.maxWalkFromStop else { continue }
+                guard w2 <= Self.walkFromStopLimit(from: origin, to: dest) else { continue }
                 var rideMeters = a.distance - b.distance
                 if rideMeters < 0 { rideMeters += g.length }
                 // The latest bus that still gets you there in time.
@@ -262,7 +270,7 @@ struct TripPlanner {
                 if !g.isLoop && j <= i { continue }        // a one-way line never comes back
                 guard let alightStop = stops[a.stopId] else { continue }
                 let w2 = Walk.seconds(alightStop.coordinate, dest)
-                guard w2 <= Self.maxWalkFromStop else { continue }
+                guard w2 <= Self.walkFromStopLimit(from: origin, to: dest) else { continue }
                 var rideMeters = a.distance - b.distance
                 if rideMeters < 0 { rideMeters += g.length }   // through the start of the loop
                 let ride = rideMeters / caught.speed

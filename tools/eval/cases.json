@@ -1,0 +1,21 @@
+{
+  "about": "Build 4 eval (Track A). Ten things a rider might type into Bussin's search, starting from 715 Broadway. 'meant' is the place a rider typing this wants; 'listMatch' is text that row must contain; 'call' is the right answer: shuttle on one of the routes listed, walk, either, or none (Bussin should say no shuttle goes there).",
+  "rubric": [
+    {"id": "R1", "name": "Right place first", "rule": "The top suggestion is the place the rider meant. For a query with no sensible place near the shuttles, it doesn't hand the rider a wrong one."},
+    {"id": "R2", "name": "Never stuck", "rule": "The place is in the first three rows, or the screen says plainly why not and what to try. Never a blank list."},
+    {"id": "R3", "name": "Right call", "rule": "Ride, walk, or 'no shuttle goes there' matches what a rider who knows the shuttles would do, for the place they meant."},
+    {"id": "R4", "name": "Specific", "rule": "The answer names the route, where to get on and off, and the minutes; or the walk time; or a plain reason. Never an empty screen."}
+  ],
+  "cases": [
+    {"query": "NYU Tandon", "kind": "normal", "meant": "NYU Tandon, 6 MetroTech Center", "lat": 40.6942, "lon": -73.9866, "radius": 300, "listMatch": "Tandon", "call": {"shuttle": ["A"]}},
+    {"query": "NYU Langone Health", "kind": "normal", "meant": "NYU Langone, 550 1st Ave", "lat": 40.7421, "lon": -73.9739, "radius": 300, "listMatch": "Langone", "call": {"shuttle": ["E", "F", "W"]}},
+    {"query": "Union Square", "kind": "normal", "meant": "Union Square Park", "lat": 40.7359, "lon": -73.9911, "radius": 400, "listMatch": "Union Square", "call": {"either": true}},
+    {"query": "Washington Square Park", "kind": "normal", "meant": "Washington Square Park", "lat": 40.7308, "lon": -73.9973, "radius": 400, "listMatch": "Washington Square Park", "call": {"walk": true}},
+    {"query": "Barclays Center", "kind": "normal", "meant": "Barclays Center, 620 Atlantic Ave", "lat": 40.6826, "lon": -73.9752, "radius": 300, "listMatch": "Barclays Center", "call": {"shuttle": ["A"]}},
+    {"query": "tandn", "kind": "messy", "note": "typo", "meant": "NYU Tandon, 6 MetroTech Center", "lat": 40.6942, "lon": -73.9866, "radius": 300, "listMatch": "Tandon", "call": {"shuttle": ["A"]}},
+    {"query": "palladium", "kind": "messy", "note": "NYU nickname for a dorm", "meant": "Palladium Hall, 140 E 14th St", "lat": 40.7334, "lon": -73.9881, "radius": 200, "listMatch": "Palladium Hall", "call": {"either": true}},
+    {"query": "6 metrotech", "kind": "messy", "note": "half an address, no borough", "meant": "6 MetroTech Center, Brooklyn", "lat": 40.6942, "lon": -73.9866, "radius": 300, "listMatch": "etro", "call": {"shuttle": ["A"]}},
+    {"query": "Boston Logan Airport", "kind": "adversarial", "note": "real place, 388 km away", "meant": null, "call": {"none": true}},
+    {"query": "!!!🚌!!!", "kind": "adversarial", "note": "nonsense", "meant": null, "call": {"none": true}}
+  ]
+}
