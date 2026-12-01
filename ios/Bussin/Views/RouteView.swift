@@ -5,6 +5,7 @@ import SwiftUI
 struct RouteView: View {
     let store: ShuttleStore
     let routeId: String
+    @AppStorage(MyRoutes.storageKey) private var routesOff = ""
 
     var body: some View {
         List {
@@ -51,6 +52,21 @@ struct RouteView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .navigationTitle(store.route(for: routeId)?.name ?? "Route")
+        .toolbar {
+            if let letter = store.route(for: routeId)?.letter {
+                let mine = !MyRoutes.off(routesOff).contains(letter)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        routesOff = MyRoutes.toggled(letter, in: routesOff)
+                        Analytics.capture("my_routes_changed", ["routes_off": MyRoutes.off(routesOff).count])
+                    } label: {
+                        Image(systemName: mine ? "star.fill" : "star")
+                    }
+                    .accessibilityLabel(mine ? "One of my routes" : "Not one of my routes")
+                    .accessibilityHint("A route that isn't yours is grayed out on the map")
+                }
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 

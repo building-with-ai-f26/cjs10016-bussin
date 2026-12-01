@@ -8,6 +8,7 @@ struct MapScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Place] = []
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
+    @AppStorage(MyRoutes.storageKey) private var routesOff = ""
     @State private var sheetShown = false       // opens once the welcome card is done
     @State private var demoBuses: [TrackedBus] = []     // debug only; always empty in release
     @State private var saved = SavedPlaces()
@@ -370,7 +371,7 @@ struct MapScreen: View {
 
     /// The routes that get lanes: every route drawn in color, in letter order. Gray ones are drawn
     /// thin underneath on their own lines, so they don't push the others aside.
-    private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) } }
+    private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) && !isTurnedOff($0.id) } }
     private var laneKey: String { "\(zoomStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
 
     private func rebuildLanes() {
@@ -383,7 +384,15 @@ struct MapScreen: View {
 
     /// Gray for a route you're not looking at (another one is open) or with no bus out, like the MTA
     /// app's "other lines in gray". A route in color stays in its lane even when others go gray.
-    private func isGray(_ id: String) -> Bool { isIdle(id) || isDimmed(route: id) }
+    private func isGray(_ id: String) -> Bool {
+        isIdle(id) || isDimmed(route: id) || (isTurnedOff(id) && !(focusedRouteIds?.contains(id) ?? false))
+    }
+
+    /// A route you turned off under My routes on Home.
+    private func isTurnedOff(_ id: String) -> Bool {
+        guard let letter = store.route(for: id)?.letter else { return false }
+        return MyRoutes.off(routesOff).contains(letter)
+    }
 
     private func routeColor(_ route: ShuttleRoute) -> Color {
         if isGray(route.id) { return Color(.systemGray).opacity(0.45) }
@@ -422,6 +431,7 @@ struct MapScreen: View {
 
     private func busDimmed(_ bus: LiveBus) -> Bool {
         if case .bus(let id) = focus { return bus.id != id }   // a single bus: only it stays bright
+        if isTurnedOff(bus.routeId), !(focusedRouteIds?.contains(bus.routeId) ?? false) { return true }
         return isDimmed(route: bus.routeId)
     }
 

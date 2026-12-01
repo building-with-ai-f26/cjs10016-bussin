@@ -9,6 +9,7 @@ struct HomeView: View {
     let go: GoTrip
     @Environment(\.openURL) private var openURL
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.standard
+    @AppStorage(MyRoutes.storageKey) private var routesOff = ""
 
     private var from: CLLocationCoordinate2D { userCoordinate ?? TripView.hub }
 
@@ -81,6 +82,30 @@ struct HomeView: View {
                 if store.runningRouteIds(at: stop).isEmpty, let running = nearestRunningStop {
                     stopSection("Nearest stop with a bus running", running)
                 }
+            }
+
+            Section {
+                HStack(spacing: 10) {
+                    ForEach(store.routes) { route in
+                        let off = MyRoutes.off(routesOff).contains(route.letter)
+                        Button {
+                            routesOff = MyRoutes.toggled(route.letter, in: routesOff)
+                            Analytics.capture("my_routes_changed", ["routes_off": MyRoutes.off(routesOff).count])
+                        } label: {
+                            RouteBadge(letter: route.letter, colorHex: off ? "#8E8E93" : route.colorHex, size: 34)
+                                .opacity(off ? 0.35 : 1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Route \(route.letter)")
+                        .accessibilityValue(off ? "Off" : "On")
+                        .accessibilityHint("Turns the route gray on the map")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            } header: {
+                Text("My routes")
+            } footer: {
+                Text("Tap a route you don't ride to gray it out on the map. Trips still use every shuttle.")
             }
 
             Section("All routes") {
