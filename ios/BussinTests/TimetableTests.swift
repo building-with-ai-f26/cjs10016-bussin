@@ -190,4 +190,27 @@ final class TimetableTests: XCTestCase {
         XCTAssertEqual(option.busArrives + option.ride, 10 * 60 + 2000 / 5, accuracy: 2,
                        "the bus sits at 715 Broadway until 1:30 on the way, then drives 2 km")
     }
+
+    // MARK: One-way routes (Route C)
+
+    func testRouteCRunsOneWayAndRouteEIsTheWayBack() {
+        let stuyTown = CLLocationCoordinate2D(latitude: 40.7337, longitude: -73.9772)
+        let firstAve = CLLocationCoordinate2D(latitude: 40.7344, longitude: -73.9806)     // about 300 m away
+        let broadway = CLLocationCoordinate2D(latitude: 40.7295, longitude: -73.9937)
+        let uptown = CLLocationCoordinate2D(latitude: 40.7450, longitude: -73.9750)
+        let stops = [
+            "loop": ShuttleStop(id: "loop", name: "20th Street At Loop Exit", coordinate: stuyTown, routeIds: ["C"]),
+            "1st": ShuttleStop(id: "1st", name: "First Avenue At 17th Street", coordinate: firstAve, routeIds: ["E"]),
+            "715": ShuttleStop(id: "715", name: "715 Broadway", coordinate: broadway, routeIds: ["C", "E", "F"]),
+            "far": ShuttleStop(id: "far", name: "Far uptown", coordinate: uptown, routeIds: ["F"]),
+        ]
+        func route(_ id: String, _ stopIds: [String]) -> ShuttleRoute {
+            ShuttleRoute(id: id, name: "Route \(id)", letter: id, colorHex: "#000000", coordinates: [], stopIds: stopIds)
+        }
+        let c = route("C", ["loop", "715"]), e = route("E", ["715", "1st", "715"]), f = route("F", ["715", "far", "715"])
+        XCTAssertTrue(c.isOneWay)
+        XCTAssertFalse(e.isOneWay, "a loop comes back to where it started")
+        XCTAssertEqual(c.wayBack(among: [c, e, f], stops: stops).map(\.id), ["E"], "F stops at 715 but nowhere near Stuy Town")
+        XCTAssertTrue(e.wayBack(among: [c, e, f], stops: stops).isEmpty, "only one-way routes need a way back")
+    }
 }

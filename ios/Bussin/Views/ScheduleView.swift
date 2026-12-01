@@ -25,6 +25,9 @@ struct ScheduleView: View {
             }
             .listRowSeparator(.hidden)
 
+            if let route, route.isOneWay {
+                Section { oneWayNote(route) }
+            }
             Section {
                 times
             } header: {
@@ -117,6 +120,28 @@ struct ScheduleView: View {
             Text("Couldn't load the timetable. Check your connection and try again.")
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// Route C doesn't loop: its trips start in Stuyvesant Town and end at 715 Broadway, so its
+    /// times are from its first stop, and the way back is another route.
+    private func oneWayNote(_ route: ShuttleRoute) -> some View {
+        let from = route.stopIds.first.flatMap { store.stop($0)?.name } ?? "its first stop"
+        let to = route.stopIds.last.flatMap { store.stop($0)?.name } ?? "its last stop"
+        // Today's timetable rules out a route that isn't running today (Route W on a weekday).
+        let back = route.wayBack(among: store.routes, stops: store.stopsById)
+            .filter { store.schedule(for: $0.id)?.hasService ?? true }
+            .map(\.name)
+        return VStack(alignment: .leading, spacing: 6) {
+            Label("\(route.name) runs one way", systemImage: "arrow.right")
+                .font(.headline)
+            Text("Trips start at \(from) and end at \(to). The times below are when each one leaves \(from).")
+            if !back.isEmpty {
+                Text("Going back? Take \(ListFormatter.localizedString(byJoining: back)).")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+        .padding(.vertical, 2)
     }
 
     private func summary(_ s: DaySchedule) -> some View {

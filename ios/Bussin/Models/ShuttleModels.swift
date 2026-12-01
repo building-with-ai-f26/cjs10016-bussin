@@ -8,6 +8,21 @@ struct ShuttleRoute: Identifiable {
     let colorHex: String                        // "#f7b6d2"
     let coordinates: [CLLocationCoordinate2D]   // full polyline, segments flattened in order
     let stopIds: [String]                       // boarding order; loops repeat the first stop last
+
+    /// Runs one way, start to end, and doesn't come back round (Route C: Stuyvesant Town to
+    /// 715 Broadway, mornings only).
+    var isOneWay: Bool { stopIds.count >= 2 && stopIds.first != stopIds.last }
+
+    /// For a one-way route, the routes that make the trip back: ones stopping at its last stop and
+    /// within a few minutes' walk of its first (Route E for Route C). Pure: routes and stops in.
+    func wayBack(among routes: [ShuttleRoute], stops: [String: ShuttleStop], within meters: Double = 400) -> [ShuttleRoute] {
+        guard isOneWay, let first = stopIds.first.flatMap({ stops[$0] }), let last = stopIds.last else { return [] }
+        return routes.filter { other in
+            other.id != id && other.stopIds.contains(last) && other.stopIds.contains { sid in
+                stops[sid].map { Walk.meters($0.coordinate, first.coordinate) / Walk.detour <= meters } ?? false
+            }
+        }
+    }
 }
 
 struct ShuttleStop: Identifiable {
