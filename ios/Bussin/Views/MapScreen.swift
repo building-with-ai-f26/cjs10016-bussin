@@ -8,6 +8,7 @@ struct MapScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var path: [Place] = []
     @AppStorage("hasSeenWelcome") private var hasSeenWelcome = false
+    @AppStorage(MyRoutes.storageKey) private var routesOff = ""
     @State private var sheetShown = false       // opens once the welcome card is done
     @State private var demoBuses: [TrackedBus] = []     // debug only; always empty in release
     @State private var saved = SavedPlaces()
@@ -20,8 +21,11 @@ struct MapScreen: View {
     @State private var mapHeading = 0.0     // degrees the map is turned; the facing beam turns with it
     /// Shared streets drawn side by side. Rebuilt when you finish zooming, or when routes start or stop.
     @State private var lanes: RouteLanes?
-    @State private var laneStep = 9        // the zoom, in 25% steps of lane width (9 is about 7.5 m)
+    @State private var zoomStep = 2        // meters per screen point, in 25% steps (2 is about 1.6 m)
     @State private var laneCache: [String: RouteLanes] = [:]
+    /// Each bus's slide along its line between feed updates.
+    @State private var glides = BusGlides()
+    @State private var cameraClock = CameraClock()
 
     /// Where every shuttle route runs: the Manhattan stretch of all seven, from the Village and
     /// Tribeca up the East Side to Langone. Route A's tail to MetroTech in Brooklyn is left out on
@@ -52,10 +56,11 @@ struct MapScreen: View {
         MapReader { proxy in
         Map(position: $camera) {
             // Paint order = z-order: routes, then stops, then buses, then you on top.
-            ForEach(store.routes) { route in
-                MapPolyline(coordinates: lanes?.lines[route.id] ?? route.coordinates)
-                    .stroke(Color(hex: route.colorHex).opacity(routeOpacity(route.id)),
-                            style: StrokeStyle(lineWidth: isIdle(route.id) ? 3 : 4, lineCap: .round, lineJoin: .round))
+            // Gray routes first, so the ones in color sit on top.
+            ForEach(store.routes.sorted { isGray($0.id) && !isGray($1.id) }) { route in
+                MapPolyline(coordinates: isGray(route.id) ? route.coordinates : lanes?.lines[route.id] ?? route.coordinates)
+                    .stroke(routeColor(route),
+                            style: StrokeStyle(lineWidth: isGray(route.id) ? 2 : strandPoints, lineCap: .round, lineJoin: .round))
             }
 
             // On a trip, the stretch you'd actually ride, bold over its faded route.
@@ -83,28 +88,8 @@ struct MapScreen: View {
                 .annotationTitles(.hidden)
             }
 
-            ForEach(store.trackedBuses + demoBuses) { tracked in
-                let bus = tracked.bus
-                // On its line, not at the GPS point, which drifts into the middle of blocks.
-                let spot = tracked.mapCoordinate(on: store.geometries[bus.routeId])
-                Annotation("Bus \(bus.number)", coordinate: spot) {
-                    GlidingMarker(coordinate: spot, proxy: proxy) {
-                    Button { path = [.bus(bus.id)] } label: {
-                        BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
-                                  colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
-                                  // The way its route runs (Passio's own course is unreliable),
-                                  // turned to match the map if it's been rotated.
-                                  heading: tracked.heading.map { $0 - mapHeading },
-                                  isStale: bus.isStale,
-                                  isSelected: focus == .bus(bus.id))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Route \(store.route(for: bus.routeId)?.letter ?? "") bus \(bus.number)")
-                    .opacity(busDimmed(bus) ? 0.2 : tracked.isOffRoute ? 0.45 : 1)
-                    }
-                }
-                .annotationTitles(.hidden)
-            }
+            // Buses are drawn in their own layer over the map (BusLayer, below), not here, so they
+            // slide smoothly instead of vibrating.
 
             if case .trip(let d) = focus {
                 ForEach(Array(walkLegs(to: d).enumerated()), id: \.offset) { _, leg in
@@ -133,16 +118,40 @@ struct MapScreen: View {
             UserAnnotation()
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        .onMapCameraChange(frequency: .continuous) { context in
+            cameraClock.lastMove = .now     // only the bus markers redraw while the map moves
+        }
         .onMapCameraChange { mapHeading = $0.camera.heading }
         .onMapCameraChange(frequency: .onEnd) { context in
-            laneStep = Self.laneStep(at: context.region.center, proxy: proxy) ?? laneStep
+            zoomStep = Self.zoomStep(at: context.region.center, proxy: proxy) ?? zoomStep
         }
         .onChange(of: laneKey, initial: true) { rebuildLanes() }
+        .onChange(of: (store.trackedBuses + demoBuses).map { "\($0.id):\($0.distanceAlong)" }, initial: true) {
+            glides.update(store.trackedBuses + demoBuses, geometries: store.geometries)
+        }
         // Tapping the map itself shrinks the panel out of the way. A tap on a stop or bus opens it
         // instead: the map hears that tap too, so skip anything on or right next to a marker.
         .onTapGesture { point in
             guard !isOnMarker(point, proxy: proxy) else { return }
             withAnimation { detent = SheetHost.peek }
+        }
+        .overlay {
+            BusLayer(buses: store.trackedBuses + demoBuses, proxy: proxy, camera: cameraClock, glides: glides,
+                     place: { busPlace($0, at: $1) }) { tracked, heading in
+                let bus = tracked.bus
+                Button { path = [.bus(bus.id)] } label: {
+                    BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
+                              colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
+                              // The way its route runs (Passio's own course is unreliable),
+                              // measured on screen, so it follows the road when the map turns.
+                              heading: heading,
+                              isStale: bus.isStale,
+                              isSelected: focus == .bus(bus.id))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Route \(store.route(for: bus.routeId)?.letter ?? "") bus \(bus.number)")
+                .opacity(busDimmed(bus) ? 0.2 : tracked.isOffRoute ? 0.45 : 1)
+            }
         }
         }
         .overlay(alignment: .top) {
@@ -230,18 +239,23 @@ struct MapScreen: View {
     private func startLocation() { location.start() }
 
     #if DEBUG
-    /// `-demoBus YES` adds a pretend bus that hops 200 m north every 4 seconds, so the sliding
-    /// between updates can be checked without waiting for a real bus to drive past.
+    /// `-demoBus YES` adds a pretend bus that drives Route A about 45 m per update, with the
+    /// feed's real quirks: updates 3.5 to 4.5 seconds apart and GPS that wobbles ±12 m, sometimes
+    /// backwards. So the slide along the line can be checked without waiting for a real bus.
     private func runDemoBus() async {
         guard UserDefaults.standard.bool(forKey: "demoBus") else { return }
-        var lat = 40.733      // just north of Washington Square, clear of the panel
+        var along = 0.0
         while !Task.isCancelled {
-            let bus = LiveBus(id: -1, number: "DEMO", routeId: "demo",
-                              coordinate: .init(latitude: lat, longitude: -74.0005), headingDegrees: 0,
-                              ridersAboard: nil, capacity: nil, isStale: false)
-            demoBuses = [TrackedBus(bus: bus, distanceAlong: 0, speed: 4, heading: 0)]
-            lat += 0.0018
-            try? await Task.sleep(for: .seconds(4))
+            if let route = store.routes.first(where: { $0.letter == "A" }), let g = store.geometries[route.id] {
+                let reported = max(0, along + Double.random(in: -12...12))
+                let bus = LiveBus(id: -1, number: "DEMO", routeId: route.id,
+                                  coordinate: g.pointCoordinate(at: reported), headingDegrees: 0,
+                                  ridersAboard: nil, capacity: nil, isStale: false)
+                demoBuses = [TrackedBus(bus: bus, distanceAlong: reported, speed: 11,
+                                        heading: g.direction(at: reported))]
+                along = (along + 45).truncatingRemainder(dividingBy: g.length)
+            }
+            try? await Task.sleep(for: .seconds(Double.random(in: 3.5...4.5)))
         }
     }
 
@@ -302,15 +316,15 @@ struct MapScreen: View {
         return "\(b.bus.coordinate.latitude),\(b.bus.coordinate.longitude)"
     }
 
-    /// Is this screen point on a stop or bus? Stops are 32 pt targets; buses get more room
-    /// because they slide toward their newest position between feed updates.
+    /// Is this screen point on a stop or bus? Stops are 32 pt targets. Buses sit in their own
+    /// layer above the map, which takes taps on them first; this is a margin around where each is drawn.
     private func isOnMarker(_ point: CGPoint, proxy: MapProxy) -> Bool {
         func near(_ c: CLLocationCoordinate2D, within r: CGFloat) -> Bool {
             guard let s = proxy.convert(c, to: .local) else { return false }
             return hypot(s.x - point.x, s.y - point.y) <= r
         }
         return store.stops.contains { near($0.coordinate, within: 22) }
-            || (store.trackedBuses + demoBuses).contains { near($0.bus.coordinate, within: 44) }
+            || (store.trackedBuses + demoBuses).contains { near(busPlace($0, at: .now).coordinate, within: 26) }
     }
 
     /// The shuttle option picked on the trip screen, if one is showing.
@@ -340,37 +354,81 @@ struct MapScreen: View {
 
     // MARK: - Shared streets, side by side
 
-    /// Lines this many points apart on screen: a 4-point line and a sliver of gap.
-    private static let lanePoints = 5.0
-
-    /// Lane width in meters for the current zoom, as a whole number of 25% steps, so lanes are
-    /// rebuilt only when the zoom really changes. Nil if the map can't say.
-    private static func laneStep(at center: CLLocationCoordinate2D, proxy: MapProxy) -> Int? {
+    /// Meters per screen point, rounded to 25% steps, so lanes are rebuilt only when the zoom
+    /// really changes. Nil if the map can't say.
+    private static func zoomStep(at center: CLLocationCoordinate2D, proxy: MapProxy) -> Int? {
         let north = CLLocationCoordinate2D(latitude: center.latitude + 100 / RouteGeometry.mPerDegLat, longitude: center.longitude)
         guard let a = proxy.convert(center, to: .local), let b = proxy.convert(north, to: .local) else { return nil }
         let points = hypot(a.x - b.x, a.y - b.y)
         guard points > 0 else { return nil }
-        let meters = min(40, max(1, lanePoints * 100 / Double(points)))
-        return Int((log(meters) / log(1.25)).rounded())
+        let metersPerPoint = min(30, max(0.2, 100 / Double(points)))
+        return Int((log(metersPerPoint) / log(1.25)).rounded())
     }
 
-    /// The routes that get lanes: those with buses out (all of them if none are), in letter order.
-    /// A faded idle route is drawn thin underneath, so it doesn't push the others aside.
-    private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) } }
-    private var laneKey: String { "\(laneStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
+    /// How wide each strand of a ribbon is: 3 points close in, 2 when the whole network is on screen,
+    /// like the MTA map. Lanes are exactly this wide, so strands touch with no gap.
+    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 3 : 2 }
+
+    /// The routes that get lanes: every route drawn in color, in letter order. Gray ones are drawn
+    /// thin underneath on their own lines, so they don't push the others aside.
+    private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) && !isTurnedOff($0.id) } }
+    private var laneKey: String { "\(zoomStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
 
     private func rebuildLanes() {
         if let cached = laneCache[laneKey] { lanes = cached; return }
-        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: pow(1.25, Double(laneStep)))
+        let laneWidth = Double(strandPoints) * pow(1.25, Double(zoomStep))
+        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: laneWidth)
         laneCache[laneKey] = built
         lanes = built
     }
 
-    /// Full color normally; faded behind the ride stretch on a trip; nearly gone when another route is in focus.
-    private func routeOpacity(_ id: String) -> Double {
-        if tripRide?.routeId == id { return 0.3 }
-        if isDimmed(route: id) { return 0.15 }
-        return isIdle(id) ? 0.25 : 1
+    /// Gray for a route you're not looking at (another one is open) or with no bus out, like the MTA
+    /// app's "other lines in gray". A route in color stays in its lane even when others go gray.
+    private func isGray(_ id: String) -> Bool {
+        isIdle(id) || isDimmed(route: id) || (isTurnedOff(id) && !(focusedRouteIds?.contains(id) ?? false))
+    }
+
+    /// A route you turned off under My routes on Home.
+    private func isTurnedOff(_ id: String) -> Bool {
+        guard let letter = store.route(for: id)?.letter else { return false }
+        return MyRoutes.off(routesOff).contains(letter)
+    }
+
+    private func routeColor(_ route: ShuttleRoute) -> Color {
+        if isGray(route.id) { return Color(.systemGray).opacity(0.45) }
+        if tripRide?.routeId == route.id { return Color(hex: route.colorHex).opacity(0.3) }   // under the bold ride stretch
+        if store.trackedBuses.isEmpty { return Color(hex: route.colorHex).opacity(0.8) }       // nothing running at all
+        return Color(hex: route.colorHex)
+    }
+
+    // MARK: - Buses on their line
+
+    /// A spot `distance` meters along a bus's route, moved into its lane on a shared street. A bus
+    /// off its route is drawn where it really is.
+    private func busSpot(_ tracked: TrackedBus, distance: Double) -> CLLocationCoordinate2D {
+        let routeId = tracked.bus.routeId
+        guard let g = store.geometries[routeId], !tracked.isOffRoute else { return tracked.bus.coordinate }
+        guard !isGray(routeId), let onLane = lanes?.point(onRoute: routeId, fraction: distance / g.length)
+        else { return g.pointCoordinate(at: distance) }
+        return onLane
+    }
+
+    /// Where a bus is drawn at a moment while it slides, plus points 15 m behind and ahead on its
+    /// line, which set the arrow. An unsure bus (one that might be on either side of a two-way
+    /// street) or one off its route gets no arrow.
+    private func busPlace(_ tracked: TrackedBus, at date: Date)
+        -> (coordinate: CLLocationCoordinate2D, behind: CLLocationCoordinate2D?, ahead: CLLocationCoordinate2D?) {
+        guard let glide = glides.glides[tracked.id], let g = store.geometries[tracked.bus.routeId], !tracked.isOffRoute
+        else { return (busSpot(tracked, distance: tracked.distanceAlong), nil, nil) }
+        let d = glide.distance(at: date)
+        let here = busSpot(tracked, distance: d)
+        guard tracked.heading != nil else { return (here, nil, nil) }
+        func along(_ x: Double) -> Double {
+            guard g.isLoop else { return max(0, min(g.length, x)) }
+            let r = x.truncatingRemainder(dividingBy: g.length)
+            return r < 0 ? r + g.length : r
+        }
+        return (here, busSpot(tracked, distance: along(d - 15)), busSpot(tracked, distance: along(d + 15)))
     }
 
     /// No bus out on this route right now (Route W on a weekday), so it shouldn't cover the routes
@@ -382,6 +440,7 @@ struct MapScreen: View {
 
     private func busDimmed(_ bus: LiveBus) -> Bool {
         if case .bus(let id) = focus { return bus.id != id }   // a single bus: only it stays bright
+        if isTurnedOff(bus.routeId), !(focusedRouteIds?.contains(bus.routeId) ?? false) { return true }
         return isDimmed(route: bus.routeId)
     }
 
