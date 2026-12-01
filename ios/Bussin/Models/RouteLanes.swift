@@ -31,6 +31,8 @@ struct RouteLanes {
     let lines: [String: [CLLocationCoordinate2D]]
     /// Per route, the samples and their sideways shift, so other lines on the route can follow the lanes.
     private let samples: [String: [(point: SIMD2<Double>, shift: SIMD2<Double>)]]
+    /// Per route, its length as walked here, to turn a distance along it into a sample.
+    private let lengths: [String: Double]
     private let plane: Plane
 
     /// - Parameters:
@@ -45,9 +47,12 @@ struct RouteLanes {
         // 1. Walk every route, snapping onto line already laid down, or laying down new line.
         var corridor = Corridor()
         var walks: [String: [(p: SIMD2<Double>, seg: Int, snapped: Double)]] = [:]
+        var lengths: [String: Double] = [:]
         for r in routes {
             var walk: [(p: SIMD2<Double>, seg: Int, snapped: Double)] = []
-            for (i, s) in Self.resample(r.coordinates.map(plane.point)).enumerated() {
+            let pts = r.coordinates.map(plane.point)
+            lengths[r.id] = zip(pts, pts.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+            for (i, s) in Self.resample(pts).enumerated() {
                 if let hit = corridor.snap(s.p, dir: s.dir, within: Self.snapWithin, cosParallel: cosParallel,
                                            route: r.id, walkIndex: i) {
                     walk.append((hit.point, hit.segment, simd_distance(hit.point, s.p)))
@@ -101,7 +106,22 @@ struct RouteLanes {
             out[r.id] = untouched ? r.coordinates : moved.map { plane.coordinate($0.point + $0.shift) }
         }
         self.samples = samples
+        self.lengths = lengths
         self.lines = out
+    }
+
+    /// The spot a `fraction` of the way along a route (0 at its start, 1 at its end), on its drawn
+    /// lane. Constant time, since samples are every 10 m, so a bus marker can ask every frame.
+    /// Nil for a route that wasn't laid out.
+    func point(onRoute id: String, fraction: Double) -> CLLocationCoordinate2D? {
+        guard let s = samples[id], s.count >= 2, let total = lengths[id], total > 0 else { return nil }
+        let d = max(0, min(1, fraction)) * total
+        let i = min(s.count - 2, Int(d / Self.step))
+        let startOfI = Double(i) * Self.step
+        let endOfI = i + 1 == s.count - 1 ? total : Double(i + 1) * Self.step
+        let t = endOfI > startOfI ? max(0, min(1, (d - startOfI) / (endOfI - startOfI))) : 0
+        let a = s[i].point + s[i].shift, b = s[i + 1].point + s[i + 1].shift
+        return plane.coordinate(a + (b - a) * t)
     }
 
     /// Any other line along a route (the stretch you ride, say), moved into that route's lanes.

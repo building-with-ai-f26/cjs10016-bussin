@@ -412,9 +412,9 @@ struct MapScreen: View {
     private func busSpot(_ tracked: TrackedBus, distance: Double) -> CLLocationCoordinate2D {
         let routeId = tracked.bus.routeId
         guard let g = store.geometries[routeId], !tracked.isOffRoute else { return tracked.bus.coordinate }
-        let onLine = g.pointCoordinate(at: distance)
-        guard !isGray(routeId), let lanes else { return onLine }
-        return lanes.shift([onLine], onRoute: routeId)[0]
+        guard !isGray(routeId), let onLane = lanes?.point(onRoute: routeId, fraction: distance / g.length)
+        else { return g.pointCoordinate(at: distance) }
+        return onLane
     }
 
     /// Where a bus is drawn at a moment while it slides, and a point 10 m further along its line,

@@ -13,10 +13,12 @@ final class BusGlides {
         for b in buses {
             guard let g = geometries[b.bus.routeId] else { continue }
             if var glide = glides[b.id], glide.length == g.length {
-                glide.retarget(b.distanceAlong, now: now)
+                glide.retarget(b.distanceAlong, pace: b.speed, now: now)
                 next[b.id] = glide
             } else {
-                next[b.id] = BusGlide(at: b.distanceAlong, now: now, length: g.length, isLoop: g.isLoop)
+                var glide = BusGlide(at: b.distanceAlong, now: now, length: g.length, isLoop: g.isLoop)
+                glide.retarget(b.distanceAlong, pace: b.speed, now: now)
+                next[b.id] = glide
             }
         }
         glides = next

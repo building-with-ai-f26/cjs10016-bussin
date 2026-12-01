@@ -128,6 +128,17 @@ final class RouteLanesTests: XCTestCase {
         XCTAssertEqual(unknown.y, 150, accuracy: 1e-6)
     }
 
+    func testAPointPartWayAlongSitsOnTheDrawnLane() {
+        let up = [c(0, 0), c(0, 400)]
+        let lanes = RouteLanes(routes: [("A", up), ("B", up)], laneWidth: 6)
+        let mid = p(lanes.point(onRoute: "A", fraction: 0.5)!)
+        XCTAssertEqual(mid.y, 200, accuracy: 0.5)
+        XCTAssertEqual(mid.x, xNear(lanes.lines["A"]!, y: 200), accuracy: 0.01, "in A's lane, not the middle of the street")
+        let between = p(lanes.point(onRoute: "A", fraction: 0.5125)!)       // 205 m: between two samples
+        XCTAssertEqual(between.y, 205, accuracy: 0.5)
+        XCTAssertNil(lanes.point(onRoute: "Z", fraction: 0.5))
+    }
+
     // MARK: The real routes
 
     private func realRoutes() throws -> [ShuttleRoute] {

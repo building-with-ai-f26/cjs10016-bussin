@@ -2,50 +2,75 @@ import Foundation
 
 /// Where to draw a bus between feed updates, as meters along its route. Pure: no map, no clock.
 ///
-/// The feed reports each bus every 4 seconds. The bus slides along its route line from where it's
-/// drawn right now to the latest reported spot, so it never cuts across a corner, never jumps when
-/// an update comes in early, and never backs up because the GPS wobbled.
+/// The bus drives along its line at a steady speed: its usual pace (the tracker's speed, smoothed
+/// over about two minutes), nudged up or down so it closes the gap to the latest reported spot over
+/// a few seconds. A new report only changes the speed, and the speed eases to its new value over
+/// one second, so the bus never jumps, never backs up, and never stops and starts with each update.
+/// It only jumps when it's far off (a glitch, or a bus that just appeared).
 struct BusGlide: Equatable {
-    static let duration = 4.6       // seconds: a bit over the 4 s feed, so a late update doesn't leave it parked
-    static let maxBackUp = 60.0     // meters: the feed putting a bus this far behind is GPS wobble, so hold still
-    static let maxSlide = 800.0     // meters: farther than this is a glitch or a reroute, so jump
+    static let catchUp = 6.0        // seconds to close the gap to the reported spot
+    static let ramp = 1.0           // seconds for the speed to ease to its new value
+    static let maxLead = 6.0        // seconds of driving past the last report before it waits for news
+    static let maxBehind = 150.0    // meters: reported this far behind where it's drawn, jump back
+    static let maxAhead = 400.0     // meters: reported this far ahead, jump forward
+    static let maxSpeed = 25.0      // m/s, about 55 mph: never draw a bus faster than this
 
-    private(set) var from: Double
-    private(set) var to: Double
+    private(set) var from: Double       // meters along, where this stretch of the drive began
+    private(set) var fromSpeed: Double  // m/s at the start, easing to `speed`
+    private(set) var speed: Double      // m/s once eased
     private(set) var start: Date
+    private(set) var limit: Double      // it never passes this many meters past `from`
     let length: Double
     let isLoop: Bool
 
     init(at distance: Double, now: Date, length: Double, isLoop: Bool) {
-        from = distance; to = distance; start = now
+        from = distance; fromSpeed = 0; speed = 0; start = now; limit = 0
         self.length = length; self.isLoop = isLoop
     }
 
     /// Meters along the route to draw the bus at `now`, wrapped onto the loop.
-    func distance(at now: Date) -> Double {
-        let t = min(1, max(0, now.timeIntervalSince(start) / Self.duration))
-        return wrap(from + (to - from) * t)
+    func distance(at now: Date) -> Double { wrap(from + travelled(at: now)) }
+
+    /// How fast it's drawn moving at `now`, in m/s.
+    func currentSpeed(at now: Date) -> Double {
+        let t = max(0, now.timeIntervalSince(start))
+        guard travelled(at: now) < limit else { return 0 }
+        return t < Self.ramp ? fromSpeed + (speed - fromSpeed) * t / Self.ramp : speed
     }
 
-    /// Still sliding at `now`. Once it isn't, the map can stop redrawing it.
-    func isMoving(at now: Date) -> Bool { from != to && now.timeIntervalSince(start) < Self.duration }
+    /// Still moving at `now`. Once it isn't, the map can stop redrawing it.
+    func isMoving(at now: Date) -> Bool { currentSpeed(at: now) > 0.01 }
 
-    /// A new reported spot: slide there from wherever the bus is drawn now.
-    mutating func retarget(_ target: Double, now: Date) {
+    /// A new report: where the bus is (`reported`, meters along) and its usual pace (`pace`, m/s).
+    mutating func retarget(_ reported: Double, pace: Double, now: Date) {
         let here = distance(at: now)
-        var ahead = target - here
+        var gap = reported - here
         if isLoop, length > 0 {
-            ahead = ahead.truncatingRemainder(dividingBy: length)
-            if ahead > length / 2 { ahead -= length }
-            if ahead < -length / 2 { ahead += length }
+            gap = gap.truncatingRemainder(dividingBy: length)
+            if gap > length / 2 { gap -= length }
+            if gap < -length / 2 { gap += length }
         }
-        if abs(ahead) > Self.maxSlide || ahead < -Self.maxBackUp {
-            self = BusGlide(at: target, now: now, length: length, isLoop: isLoop)
+        let pace = min(Self.maxSpeed, max(0, pace))
+        if gap > Self.maxAhead || gap < -Self.maxBehind {
+            self = BusGlide(at: reported, now: now, length: length, isLoop: isLoop)
             return
         }
+        fromSpeed = currentSpeed(at: now)
+        speed = min(Self.maxSpeed, max(0, pace + gap / Self.catchUp))
         from = here
-        to = here + max(0, ahead)       // a little behind: hold still rather than back up
         start = now
+        limit = max(0, gap) + pace * Self.maxLead
+    }
+
+    /// Meters driven since `start`: the speed eases from `fromSpeed` to `speed` over `ramp`
+    /// seconds, then holds, and it stops at `limit`.
+    private func travelled(at now: Date) -> Double {
+        let t = max(0, now.timeIntervalSince(start))
+        let r = Self.ramp
+        let d = t < r
+            ? fromSpeed * t + (speed - fromSpeed) * t * t / (2 * r)
+            : fromSpeed * r + (speed - fromSpeed) * r / 2 + speed * (t - r)
+        return min(limit, max(0, d))
     }
 
     private func wrap(_ d: Double) -> Double {
