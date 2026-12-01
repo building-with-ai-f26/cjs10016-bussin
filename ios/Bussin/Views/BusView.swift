@@ -11,21 +11,22 @@ struct BusView: View {
                let route = store.route(for: tb.bus.routeId) {
                 if tb.isOffRoute {
                     Section {
-                        Label("Off its route right now, about \(Fmt.distance(tb.offRouteMeters)) away. It may be on a break or heading to the garage.",
+                        // With riders aboard it's still in service, just not on its usual streets.
+                        Label(tb.bus.hasRiders
+                              ? "About \(Fmt.distance(tb.offRouteMeters)) off its usual route right now, probably a detour. Times may be off."
+                              : "Off its route right now, about \(Fmt.distance(tb.offRouteMeters)) away. It may be on a break or heading to the garage.",
                               systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.secondary)
                     }
                 }
-                if let riders = tb.bus.ridersAboard, let cap = tb.bus.capacity, cap > 0 {
+                if let crowding = tb.bus.crowding {
                     Section {
                         HStack(spacing: 12) {
                             Image(systemName: "person.2.fill").foregroundStyle(.secondary)
-                            Text("\(riders) of \(cap) aboard")
+                            Text(crowding.rawValue)
                             Spacer()
-                            Text(riders >= cap - 5 ? "Nearly full" : "Seats open")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(riders >= cap - 5 ? Color.orange : Color.secondary)
                         }
+                        .foregroundStyle(crowding == .crowded || crowding == .full ? Color.orange : Color.primary)
                     }
                 }
 

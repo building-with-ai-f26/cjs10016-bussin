@@ -22,6 +22,8 @@ struct MapScreen: View {
     @State private var lanes: RouteLanes?
     @State private var zoomStep = 2        // meters per screen point, in 25% steps (2 is about 1.6 m)
     @State private var laneCache: [String: RouteLanes] = [:]
+    /// Each bus's slide along its line between feed updates.
+    @State private var glides = BusGlides()
 
     /// Where every shuttle route runs: the Manhattan stretch of all seven, from the Village and
     /// Tribeca up the East Side to Langone. Route A's tail to MetroTech in Brooklyn is left out on
@@ -86,16 +88,18 @@ struct MapScreen: View {
 
             ForEach(store.trackedBuses + demoBuses) { tracked in
                 let bus = tracked.bus
-                // On its line, not at the GPS point, which drifts into the middle of blocks.
-                let spot = tracked.mapCoordinate(on: store.geometries[bus.routeId])
+                // On its line, in its lane, at the latest reported spot. The marker slides there.
+                let spot = busSpot(tracked, distance: tracked.distanceAlong)
                 Annotation("Bus \(bus.number)", coordinate: spot) {
-                    GlidingMarker(coordinate: spot, proxy: proxy) {
+                    RouteGlider(anchor: spot, proxy: proxy,
+                                isMoving: { glides.glides[bus.id]?.isMoving(at: $0) ?? false },
+                                place: { busPlace(tracked, at: $0) }) { heading in
                     Button { path = [.bus(bus.id)] } label: {
                         BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
                                   colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
                                   // The way its route runs (Passio's own course is unreliable),
                                   // turned to match the map if it's been rotated.
-                                  heading: tracked.heading.map { $0 - mapHeading },
+                                  heading: heading.map { $0 - mapHeading },
                                   isStale: bus.isStale,
                                   isSelected: focus == .bus(bus.id))
                     }
@@ -139,6 +143,9 @@ struct MapScreen: View {
             zoomStep = Self.zoomStep(at: context.region.center, proxy: proxy) ?? zoomStep
         }
         .onChange(of: laneKey, initial: true) { rebuildLanes() }
+        .onChange(of: (store.trackedBuses + demoBuses).map { "\($0.id):\($0.distanceAlong)" }, initial: true) {
+            glides.update(store.trackedBuses + demoBuses, geometries: store.geometries)
+        }
         // Tapping the map itself shrinks the panel out of the way. A tap on a stop or bus opens it
         // instead: the map hears that tap too, so skip anything on or right next to a marker.
         .onTapGesture { point in
@@ -231,18 +238,23 @@ struct MapScreen: View {
     private func startLocation() { location.start() }
 
     #if DEBUG
-    /// `-demoBus YES` adds a pretend bus that hops 200 m north every 4 seconds, so the sliding
-    /// between updates can be checked without waiting for a real bus to drive past.
+    /// `-demoBus YES` adds a pretend bus that drives Route A about 45 m per update, with the
+    /// feed's real quirks: updates 3.5 to 4.5 seconds apart and GPS that wobbles ±12 m, sometimes
+    /// backwards. So the slide along the line can be checked without waiting for a real bus.
     private func runDemoBus() async {
         guard UserDefaults.standard.bool(forKey: "demoBus") else { return }
-        var lat = 40.733      // just north of Washington Square, clear of the panel
+        var along = 0.0
         while !Task.isCancelled {
-            let bus = LiveBus(id: -1, number: "DEMO", routeId: "demo",
-                              coordinate: .init(latitude: lat, longitude: -74.0005), headingDegrees: 0,
-                              ridersAboard: nil, capacity: nil, isStale: false)
-            demoBuses = [TrackedBus(bus: bus, distanceAlong: 0, speed: 4, heading: 0)]
-            lat += 0.0018
-            try? await Task.sleep(for: .seconds(4))
+            if let route = store.routes.first(where: { $0.letter == "A" }), let g = store.geometries[route.id] {
+                let reported = max(0, along + Double.random(in: -12...12))
+                let bus = LiveBus(id: -1, number: "DEMO", routeId: route.id,
+                                  coordinate: g.pointCoordinate(at: reported), headingDegrees: 0,
+                                  ridersAboard: nil, capacity: nil, isStale: false)
+                demoBuses = [TrackedBus(bus: bus, distanceAlong: reported, speed: 11,
+                                        heading: g.direction(at: reported))]
+                along = (along + 45).truncatingRemainder(dividingBy: g.length)
+            }
+            try? await Task.sleep(for: .seconds(Double.random(in: 3.5...4.5)))
         }
     }
 
@@ -378,6 +390,27 @@ struct MapScreen: View {
         if tripRide?.routeId == route.id { return Color(hex: route.colorHex).opacity(0.3) }   // under the bold ride stretch
         if store.trackedBuses.isEmpty { return Color(hex: route.colorHex).opacity(0.8) }       // nothing running at all
         return Color(hex: route.colorHex)
+    }
+
+    // MARK: - Buses on their line
+
+    /// A spot `distance` meters along a bus's route, moved into its lane on a shared street. A bus
+    /// off its route is drawn where it really is.
+    private func busSpot(_ tracked: TrackedBus, distance: Double) -> CLLocationCoordinate2D {
+        let routeId = tracked.bus.routeId
+        guard let g = store.geometries[routeId], !tracked.isOffRoute else { return tracked.bus.coordinate }
+        let onLine = g.pointCoordinate(at: distance)
+        guard !isGray(routeId), let lanes else { return onLine }
+        return lanes.shift([onLine], onRoute: routeId)[0]
+    }
+
+    /// Where a bus is drawn at a moment while it slides, and which way its route runs there.
+    /// An unsure bus (one that might be on either side of a two-way street) gets no arrow.
+    private func busPlace(_ tracked: TrackedBus, at date: Date) -> (coordinate: CLLocationCoordinate2D, heading: Double?) {
+        guard let glide = glides.glides[tracked.id], let g = store.geometries[tracked.bus.routeId], !tracked.isOffRoute
+        else { return (busSpot(tracked, distance: tracked.distanceAlong), tracked.heading) }
+        let d = glide.distance(at: date)
+        return (busSpot(tracked, distance: d), tracked.heading == nil ? nil : g.direction(at: d))
     }
 
     /// No bus out on this route right now (Route W on a weekday), so it shouldn't cover the routes

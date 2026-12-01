@@ -62,8 +62,8 @@ struct RouteView: View {
                 Text("Bus \(tb.bus.number)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if let riders = tb.bus.ridersAboard, let cap = tb.bus.capacity {
-                    Text("\(riders) of \(cap) aboard")
+                if let crowding = tb.bus.crowding {
+                    Text(crowding.rawValue)
                         .font(.footnote)
                         .foregroundStyle(.tertiary)
                 }

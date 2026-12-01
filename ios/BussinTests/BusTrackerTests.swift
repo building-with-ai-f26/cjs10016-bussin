@@ -107,10 +107,17 @@ final class BusTrackerTests: XCTestCase {
         XCTAssertLessThan(g.project(drawn).offsetMeters, 0.5)
     }
 
+    func testEightyMetersOfGPSDriftStillCountsAsOnItsRoute() {
+        // Dec 1: a Route A bus with 23 riders aboard read 80 m off its line and was called "off its route".
+        let t = TrackedBus(bus: mkBus(1, "74769", at: .init(latitude: 40.73, longitude: -73.99)),
+                           distanceAlong: 400, speed: 4, offRouteMeters: 80)
+        XCTAssertFalse(t.isOffRoute)
+    }
+
     func testABusFarOffItsRouteIsDrawnWhereItReallyIs() throws {
         let g = try XCTUnwrap(try geometries()["74769"])
         let gps = CLLocationCoordinate2D(latitude: 40.7305, longitude: -73.9980)
-        let t = TrackedBus(bus: mkBus(1, "74769", at: gps), distanceAlong: 400, speed: 4, offRouteMeters: 150)
+        let t = TrackedBus(bus: mkBus(1, "74769", at: gps), distanceAlong: 400, speed: 4, offRouteMeters: 200)
         XCTAssertTrue(t.isOffRoute)
         XCTAssertEqual(t.mapCoordinate(on: g).latitude, gps.latitude)
         XCTAssertEqual(t.mapCoordinate(on: nil).longitude, gps.longitude, "no route shape: GPS point")

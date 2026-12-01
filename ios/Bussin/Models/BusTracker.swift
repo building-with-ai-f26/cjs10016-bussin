@@ -15,7 +15,9 @@ struct TrackedBus: Identifiable {
     var id: Int { bus.id }
 
     /// Closer than this, the map draws the bus on its line instead of at the drifting GPS point.
-    static let onLineWithin = 60.0
+    /// GPS between tall buildings regularly wanders 80 m or more off the street (Dec 1: a bus with
+    /// 23 riders aboard, stopping on Route A, read 80 m off), so 60 m was too tight.
+    static let onLineWithin = 150.0
 
     /// Farther than `onLineWithin` from its route: on a break, detoured, or heading to the garage.
     var isOffRoute: Bool { offRouteMeters > Self.onLineWithin }
