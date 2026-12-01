@@ -20,7 +20,7 @@ struct MapScreen: View {
     @State private var mapHeading = 0.0     // degrees the map is turned; the facing beam turns with it
     /// Shared streets drawn side by side. Rebuilt when you finish zooming, or when routes start or stop.
     @State private var lanes: RouteLanes?
-    @State private var laneStep = 9        // the zoom, in 25% steps of lane width (9 is about 7.5 m)
+    @State private var zoomStep = 2        // meters per screen point, in 25% steps (2 is about 1.6 m)
     @State private var laneCache: [String: RouteLanes] = [:]
 
     /// Where every shuttle route runs: the Manhattan stretch of all seven, from the Village and
@@ -52,10 +52,11 @@ struct MapScreen: View {
         MapReader { proxy in
         Map(position: $camera) {
             // Paint order = z-order: routes, then stops, then buses, then you on top.
-            ForEach(store.routes) { route in
-                MapPolyline(coordinates: lanes?.lines[route.id] ?? route.coordinates)
-                    .stroke(Color(hex: route.colorHex).opacity(routeOpacity(route.id)),
-                            style: StrokeStyle(lineWidth: isIdle(route.id) ? 3 : 4, lineCap: .round, lineJoin: .round))
+            // Gray routes first, so the ones in color sit on top.
+            ForEach(store.routes.sorted { isGray($0.id) && !isGray($1.id) }) { route in
+                MapPolyline(coordinates: isGray(route.id) ? route.coordinates : lanes?.lines[route.id] ?? route.coordinates)
+                    .stroke(routeColor(route),
+                            style: StrokeStyle(lineWidth: isGray(route.id) ? 2 : strandPoints, lineCap: .round, lineJoin: .round))
             }
 
             // On a trip, the stretch you'd actually ride, bold over its faded route.
@@ -135,7 +136,7 @@ struct MapScreen: View {
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .onMapCameraChange { mapHeading = $0.camera.heading }
         .onMapCameraChange(frequency: .onEnd) { context in
-            laneStep = Self.laneStep(at: context.region.center, proxy: proxy) ?? laneStep
+            zoomStep = Self.zoomStep(at: context.region.center, proxy: proxy) ?? zoomStep
         }
         .onChange(of: laneKey, initial: true) { rebuildLanes() }
         // Tapping the map itself shrinks the panel out of the way. A tap on a stop or bus opens it
@@ -340,37 +341,43 @@ struct MapScreen: View {
 
     // MARK: - Shared streets, side by side
 
-    /// Lines this many points apart on screen: a 4-point line and a sliver of gap.
-    private static let lanePoints = 5.0
-
-    /// Lane width in meters for the current zoom, as a whole number of 25% steps, so lanes are
-    /// rebuilt only when the zoom really changes. Nil if the map can't say.
-    private static func laneStep(at center: CLLocationCoordinate2D, proxy: MapProxy) -> Int? {
+    /// Meters per screen point, rounded to 25% steps, so lanes are rebuilt only when the zoom
+    /// really changes. Nil if the map can't say.
+    private static func zoomStep(at center: CLLocationCoordinate2D, proxy: MapProxy) -> Int? {
         let north = CLLocationCoordinate2D(latitude: center.latitude + 100 / RouteGeometry.mPerDegLat, longitude: center.longitude)
         guard let a = proxy.convert(center, to: .local), let b = proxy.convert(north, to: .local) else { return nil }
         let points = hypot(a.x - b.x, a.y - b.y)
         guard points > 0 else { return nil }
-        let meters = min(40, max(1, lanePoints * 100 / Double(points)))
-        return Int((log(meters) / log(1.25)).rounded())
+        let metersPerPoint = min(30, max(0.2, 100 / Double(points)))
+        return Int((log(metersPerPoint) / log(1.25)).rounded())
     }
 
-    /// The routes that get lanes: those with buses out (all of them if none are), in letter order.
-    /// A faded idle route is drawn thin underneath, so it doesn't push the others aside.
+    /// How wide each strand of a ribbon is: 3 points close in, 2 when the whole network is on screen,
+    /// like the MTA map. Lanes are exactly this wide, so strands touch with no gap.
+    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 3 : 2 }
+
+    /// The routes that get lanes: every route drawn in color, in letter order. Gray ones are drawn
+    /// thin underneath on their own lines, so they don't push the others aside.
     private var laneRoutes: [ShuttleRoute] { store.routes.filter { !isIdle($0.id) } }
-    private var laneKey: String { "\(laneStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
+    private var laneKey: String { "\(zoomStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
 
     private func rebuildLanes() {
         if let cached = laneCache[laneKey] { lanes = cached; return }
-        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: pow(1.25, Double(laneStep)))
+        let laneWidth = Double(strandPoints) * pow(1.25, Double(zoomStep))
+        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: laneWidth)
         laneCache[laneKey] = built
         lanes = built
     }
 
-    /// Full color normally; faded behind the ride stretch on a trip; nearly gone when another route is in focus.
-    private func routeOpacity(_ id: String) -> Double {
-        if tripRide?.routeId == id { return 0.3 }
-        if isDimmed(route: id) { return 0.15 }
-        return isIdle(id) ? 0.25 : 1
+    /// Gray for a route you're not looking at (another one is open) or with no bus out, like the MTA
+    /// app's "other lines in gray". A route in color stays in its lane even when others go gray.
+    private func isGray(_ id: String) -> Bool { isIdle(id) || isDimmed(route: id) }
+
+    private func routeColor(_ route: ShuttleRoute) -> Color {
+        if isGray(route.id) { return Color(.systemGray).opacity(0.45) }
+        if tripRide?.routeId == route.id { return Color(hex: route.colorHex).opacity(0.3) }   // under the bold ride stretch
+        if store.trackedBuses.isEmpty { return Color(hex: route.colorHex).opacity(0.8) }       // nothing running at all
+        return Color(hex: route.colorHex)
     }
 
     /// No bus out on this route right now (Route W on a weekday), so it shouldn't cover the routes
