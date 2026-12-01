@@ -1,0 +1,1 @@
+{"routes":{"0":{"routeId":74771,"routeName":"Route C","routeColor":"#4169E1","timezone":0,"inactive":0,"serviceTime":"","routeStops":[{"routeStopId":"1700225","stopName":"20th Street At Loop Exit","stopId":"6556","position":"1","timepoints":{"past":["7:30 AM","8:00 AM","8:30 AM","9:10 AM","9:50 AM","10:30 AM"],"next":[]}}],"mostEarly":"27000"},"":[]}}

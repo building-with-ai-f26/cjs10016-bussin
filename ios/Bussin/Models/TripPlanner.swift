@@ -53,6 +53,11 @@ struct TripPlanner {
     let geometries: [String: RouteGeometry]
     let stops: [String: ShuttleStop]
     let buses: [TrackedBus]
+    /// The timetable's waits at each route's first stop. Without one, buses drive straight through.
+    var clock: BusClock? = nil
+
+    /// A bus you could catch: when you'd board, how far it drives to get to you, and which bus.
+    typealias Catch = (time: Double, ahead: Double, busId: Int)
 
     struct Option: Identifiable, Equatable {
         let routeId: String
@@ -210,9 +215,10 @@ struct TripPlanner {
                 var rideMeters = a.distance - b.distance
                 if rideMeters < 0 { rideMeters += g.length }
                 // The latest bus that still gets you there in time.
-                guard let caught = arrivals.reversed().first(where: { $0.time + rideMeters / $0.speed + w2 <= deadline })
+                guard let caught = arrivals.reversed().first(where: { c in
+                    rideSeconds(c, rideMeters, rbuses).map { c.time + $0 + w2 <= deadline } ?? false }),
+                      let ride = rideSeconds(caught, rideMeters, rbuses)
                 else { continue }
-                let ride = rideMeters / caught.speed
                 let option = Option(routeId: routeId, boardStopId: b.stopId, alightStopId: a.stopId,
                                     walkToStop: w1, busArrives: caught.time, ride: ride, walkFromStop: w2,
                                     total: caught.time + ride + w2, stopCount: j > i ? j - i : j - i + entries.count,
@@ -232,18 +238,19 @@ struct TripPlanner {
     /// Every pass of this route's buses at `distance` you could still catch before `until`, soonest first.
     /// Same rules as firstCatchable, but counting every later lap instead of only the first.
     private func catchableArrivals(_ rbuses: [TrackedBus], at distance: Double, on g: RouteGeometry,
-                                   walk: Double, until: Double) -> [(time: Double, speed: Double, busId: Int)] {
+                                   walk: Double, until: Double) -> [Catch] {
         let notBefore = walk + Self.boardingBuffer
-        var out: [(time: Double, speed: Double, busId: Int)] = []
+        var out: [Catch] = []
         for bus in rbuses {
             let (gap, atStop) = approach(bus, to: distance, on: g)
-            if atStop && walk <= Self.alreadyThere { out.append((walk, bus.speed, bus.id)) }
+            if atStop && walk <= Self.alreadyThere { out.append((walk, 0, bus.id)) }
+            if let leaving = scheduledLeaving(bus, at: distance, on: g), leaving.time >= notBefore { out.append(leaving) }
             guard g.isLoop || !atStop else { continue }
             var lap = atStop ? 1 : 0
-            while true {
-                let t = (gap + Double(lap) * g.length) / bus.speed
-                if t > min(until, Self.arriveByHorizon) || (!g.isLoop && lap > 0) { break }
-                if t >= notBefore { out.append((t, bus.speed, bus.id)) }
+            while g.isLoop || lap == 0 {
+                let ahead = gap + Double(lap) * g.length
+                guard let t = busSeconds(bus, ahead: ahead), t <= min(until, Self.arriveByHorizon) else { break }
+                if t >= notBefore { out.append((t, ahead, bus.id)) }
                 lap += 1
             }
         }
@@ -276,9 +283,11 @@ struct TripPlanner {
                 guard w2 <= Self.walkFromStopLimit(from: origin, to: dest) else { continue }
                 var rideMeters = a.distance - b.distance
                 if rideMeters < 0 { rideMeters += g.length }   // through the start of the loop
-                let ride = rideMeters / caught.speed
+                guard let ride = rideSeconds(caught, rideMeters, rbuses) else { continue }
                 let total = caught.time + ride + w2
-                if best == nil || total < best!.total {
+                // Faster wins; when two get you there at the same time (the same bus), walk less.
+                if best == nil || total < best!.total - 1
+                    || (abs(total - best!.total) <= 1 && w1 + w2 < best!.walkToStop + best!.walkFromStop) {
                     best = Option(routeId: routeId, boardStopId: b.stopId, alightStopId: a.stopId,
                                   walkToStop: w1, busArrives: caught.time, ride: ride, walkFromStop: w2,
                                   total: total, stopCount: j > i ? j - i : j - i + entries.count,
@@ -298,9 +307,9 @@ struct TripPlanner {
         guard real1 != nil || real2 != nil else { return pick }
         let w1 = real1?.seconds ?? pick.walkToStop, w2 = real2?.seconds ?? pick.walkFromStop
         // A longer real walk to the stop can mean the bus you'd planned on is gone.
-        guard let caught = firstCatchable(rbuses, at: bestBoardDistance, on: g, walk: w1)
+        guard let caught = firstCatchable(rbuses, at: bestBoardDistance, on: g, walk: w1),
+              let ride = rideSeconds(caught, bestRideMeters, rbuses)
         else { return nil }
-        let ride = bestRideMeters / caught.speed
         return Option(routeId: routeId, boardStopId: pick.boardStopId, alightStopId: pick.alightStopId,
                       walkToStop: w1, busArrives: caught.time, ride: ride, walkFromStop: w2,
                       total: caught.time + ride + w2, stopCount: pick.stopCount,
@@ -319,9 +328,12 @@ struct TripPlanner {
         return (atStop ? 0 : gap, atStop)
     }
 
-    /// True when a bus is at the stop right now but the rider is still walking there.
+    /// True when a bus is at the stop right now but the rider is still walking there, and nobody
+    /// knows when it will pull out. (At a route's first stop the timetable says, so it isn't a worry.)
     private func busWaiting(_ rbuses: [TrackedBus], at distance: Double, on g: RouteGeometry, walk: Double) -> Bool {
-        walk > Self.alreadyThere && rbuses.contains { approach($0, to: distance, on: g).atStop }
+        walk > Self.alreadyThere && rbuses.contains {
+            approach($0, to: distance, on: g).atStop && scheduledLeaving($0, at: distance, on: g) == nil
+        }
     }
 
     /// The first bus the rider can count on catching at `distance`, given their walk there.
@@ -329,13 +341,18 @@ struct TripPlanner {
     /// stop can be boarded only if the rider is basically there; nobody knows when it will pull out,
     /// so from further away the promise is that bus's next lap. On a loop, later laps count too.
     private func firstCatchable(_ rbuses: [TrackedBus], at distance: Double, on g: RouteGeometry,
-                                walk: Double) -> (time: Double, speed: Double, busId: Int)? {
+                                walk: Double) -> Catch? {
         let notBefore = walk + Self.boardingBuffer
-        var best: (time: Double, speed: Double, busId: Int)?
+        var best: Catch?
         for bus in rbuses {
             let (gap, atStop) = approach(bus, to: distance, on: g)
             if atStop && walk <= Self.alreadyThere {
-                if best == nil || walk < best!.time { best = (walk, bus.speed, bus.id) }
+                if best == nil || walk < best!.time { best = (walk, 0, bus.id) }
+                continue
+            }
+            // Waiting at the route's first stop for a scheduled trip: catchable until it leaves.
+            if let leaving = scheduledLeaving(bus, at: distance, on: g), leaving.time >= notBefore {
+                if best == nil || leaving.time < best!.time { best = leaving }
                 continue
             }
             // A waiting bus is gone by the time you arrive, so start from its next lap.
@@ -343,13 +360,44 @@ struct TripPlanner {
             let firstLap = atStop ? 1 : 0, lastLap = g.isLoop ? 3 : 0
             guard firstLap <= lastLap else { continue }
             for lap in firstLap...lastLap {
-                let t = (gap + Double(lap) * g.length) / bus.speed
+                let ahead = gap + Double(lap) * g.length
+                guard let t = busSeconds(bus, ahead: ahead) else { break }
                 if t >= notBefore {
-                    if best == nil || t < best!.time { best = (t, bus.speed, bus.id) }
+                    if best == nil || t < best!.time { best = (t, ahead, bus.id) }
                     break
                 }
             }
         }
         return best
+    }
+
+    // MARK: - Bus times
+
+    /// Seconds for a bus to drive `ahead` meters, with the timetable's wait at the first stop if it
+    /// passes it. `boarding` counts that wait when the point is the first stop itself.
+    /// Nil if it won't get there today.
+    private func busSeconds(_ bus: TrackedBus, ahead: Double, boarding: Bool = true) -> Double? {
+        guard let clock else { return ahead / bus.speed }
+        return clock.seconds(bus, ahead: ahead, boarding: boarding)
+    }
+
+    /// How long the ride takes from boarding to getting off, including any wait aboard while the bus
+    /// sits at its first stop for its departure. Never less than the drive itself.
+    private func rideSeconds(_ caught: Catch, _ rideMeters: Double, _ rbuses: [TrackedBus]) -> Double? {
+        guard let bus = rbuses.first(where: { $0.id == caught.busId }),
+              let end = busSeconds(bus, ahead: caught.ahead + rideMeters, boarding: false) else { return nil }
+        return max(end - caught.time, rideMeters / bus.speed)
+    }
+
+    /// A bus sitting at the route's first stop, waiting for its scheduled departure: when it leaves.
+    /// The timetable says when, so it can be caught from further than a minute away.
+    private func scheduledLeaving(_ bus: TrackedBus, at distance: Double, on g: RouteGeometry) -> Catch? {
+        guard let clock, clock.isScheduled(bus), distance < 1 else { return nil }
+        var gap = (distance - bus.distanceAlong).truncatingRemainder(dividingBy: g.length)
+        if gap < 0 { gap += g.length }
+        let pullingIn = gap <= Self.atStopMeters
+        guard clock.isWaiting(bus) || pullingIn,
+              let t = clock.seconds(bus, ahead: gap) else { return nil }
+        return (t, gap, bus.id)
     }
 }

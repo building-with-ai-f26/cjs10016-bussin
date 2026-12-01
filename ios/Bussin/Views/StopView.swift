@@ -18,7 +18,8 @@ struct StopView: View {
                         if let route = store.route(for: dep.routeId) {
                             Button { toggle(route.id) } label: {
                                 HStack(spacing: 8) {
-                                    DepartureRow(route: route, next: dep.next, then: dep.then)
+                                    DepartureRow(route: route, next: dep.next, then: dep.then,
+                                                 leaves: store.engine.scheduledDeparture(routeId: route.id, stopId: stopId))
                                     Image(systemName: "chevron.right")
                                         .font(.footnote.weight(.semibold))
                                         .foregroundStyle(.tertiary)
@@ -35,9 +36,20 @@ struct StopView: View {
                 let idle = stop.routeIds.compactMap { store.route(for: $0) }.filter { !store.hasBuses($0.id) }
                 if !idle.isEmpty {
                     Section {
-                        Text(idleNote(idle.map(\.name)))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        ForEach(idle) { route in
+                            HStack(spacing: 12) {
+                                RouteBadge(letter: route.letter, colorHex: route.colorHex, size: 24)
+                                    .opacity(0.5)
+                                    .frame(width: RowMetrics.iconColumn)
+                                Text(route.name)
+                                Spacer()
+                                // "First trip 7:30 AM", "Done for today": from the timetable.
+                                Text(store.idleStatus(for: route.id)).foregroundStyle(.secondary)
+                            }
+                            .font(.subheadline)
+                        }
+                    } header: {
+                        Text("Not running right now")
                     }
                 }
             }
@@ -90,9 +102,4 @@ struct StopView: View {
         return a.lap == 0 ? "Bus \(number)" : "Bus \(number) again"
     }
 
-    private func idleNote(_ names: [String]) -> String {
-        names.count == 1
-            ? "\(names[0]) also stops here, but isn't running right now."
-            : "\(names.joined(separator: ", ")) also stop here, but aren't running right now."
-    }
 }

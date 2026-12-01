@@ -4,6 +4,8 @@ import Foundation
 struct ETAEngine {
     let geometries: [String: RouteGeometry]
     let buses: [TrackedBus]
+    /// The timetable's waits at each route's first stop. Without one, buses drive straight through.
+    var clock: BusClock? = nil
 
     struct Departure: Identifiable {
         let routeId: String
@@ -23,26 +25,41 @@ struct ETAEngine {
         return d < 0 ? d + length : d
     }
 
-    /// Seconds until the next `count` buses of one route reach one stop.
+    /// Seconds until the next `count` buses of one route reach one stop, ready to board. At a
+    /// route's first stop that's when a bus leaves on its next scheduled trip, not when it pulls in.
     func arrivals(routeId: String, stopId: String, count: Int = 2) -> [Double] {
         guard let g = geometries[routeId] else { return [] }
         let rbuses = buses.filter { $0.bus.routeId == routeId }
         guard !rbuses.isEmpty else { return [] }
         // A loop lists its first stop twice (start and end): use the first entry.
         guard let sd = g.stopDistances.first(where: { $0.stopId == stopId }) else { return [] }
-        var times = rbuses.map { forwardGap(from: $0.distanceAlong, to: sd.distance, length: g.length) / $0.speed }
-        // If more are wanted than buses exist, later laps follow one full loop apart.
-        if g.isLoop {
-            var lap = 1
-            while times.count < count && lap <= 3 {
-                times.append(contentsOf: rbuses.map {
-                    forwardGap(from: $0.distanceAlong, to: sd.distance, length: g.length) / $0.speed
-                        + Double(lap) * g.length / $0.speed
-                })
-                lap += 1
-            }
+        var times: [Double] = []
+        // Later laps follow one full loop apart, with any scheduled wait at the first stop.
+        for lap in 0...(g.isLoop ? 3 : 0) {
+            times += rbuses.compactMap { seconds($0, ahead: forwardGap(from: $0.distanceAlong, to: sd.distance, length: g.length)
+                                                    + Double(lap) * g.length) }
+            if times.count >= count { break }
         }
         return Array(times.sorted().prefix(count))
+    }
+
+    /// The next bus at a route's first stop will wait there for its scheduled departure: when it
+    /// leaves. Nil anywhere else, when the next bus just drives through, or within a minute.
+    func scheduledDeparture(routeId: String, stopId: String, now: Date = .now) -> Date? {
+        guard let clock, let g = geometries[routeId], g.isLoop, g.stopDistances.first?.stopId == stopId else { return nil }
+        var soonest: (leaves: Double, drive: Double)?
+        for b in buses where b.bus.routeId == routeId && clock.isScheduled(b) {
+            let toStart = clock.isWaiting(b) ? 0 : g.length - b.distanceAlong
+            guard let t = clock.seconds(b, ahead: clock.isWaiting(b) ? g.length - b.distanceAlong : toStart) else { continue }
+            if soonest == nil || t < soonest!.leaves { soonest = (t, toStart / max(b.speed, 1)) }
+        }
+        guard let soonest, soonest.leaves > 60, soonest.leaves - soonest.drive > 60 else { return nil }
+        return now.addingTimeInterval(soonest.leaves)
+    }
+
+    /// Seconds for one bus to cover `meters`, with the timetable if there is one.
+    private func seconds(_ bus: TrackedBus, ahead meters: Double) -> Double? {
+        clock.map { $0.seconds(bus, ahead: meters) } ?? meters / bus.speed
     }
 
     /// One row per route serving a stop, soonest first. Routes with no buses get next == nil.
@@ -61,11 +78,10 @@ struct ETAEngine {
               let sd = g.stopDistances.first(where: { $0.stopId == stopId }) else { return [] }
         var out: [Arrival] = []
         for b in buses where b.bus.routeId == routeId {
-            let first = forwardGap(from: b.distanceAlong, to: sd.distance, length: g.length) / b.speed
+            let first = forwardGap(from: b.distanceAlong, to: sd.distance, length: g.length)
             var lap = 0
             while true {
-                let t = first + Double(lap) * g.length / b.speed
-                if t > within { break }
+                guard let t = seconds(b, ahead: first + Double(lap) * g.length), t <= within else { break }
                 out.append(Arrival(seconds: t, busId: b.id, lap: lap))
                 if !g.isLoop { break }
                 lap += 1
@@ -89,9 +105,10 @@ struct ETAEngine {
         let list = g.isLoop ? Array(g.stopDistances.dropLast()) : g.stopDistances
         var seen = Set<String>()
         return list.compactMap { sd -> UpcomingStop? in
-            guard seen.insert(sd.stopId).inserted else { return nil }
-            return UpcomingStop(stopId: sd.stopId,
-                                secondsAway: forwardGap(from: b.distanceAlong, to: sd.distance, length: g.length) / b.speed)
+            guard seen.insert(sd.stopId).inserted,
+                  let t = seconds(b, ahead: forwardGap(from: b.distanceAlong, to: sd.distance, length: g.length))
+            else { return nil }
+            return UpcomingStop(stopId: sd.stopId, secondsAway: t)
         }
         .sorted { $0.secondsAway < $1.secondsAway }
     }

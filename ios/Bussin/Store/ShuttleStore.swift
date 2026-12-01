@@ -17,6 +17,11 @@ final class ShuttleStore {
 
     private(set) var trackedBuses: [TrackedBus] = []
     private(set) var geometries: [String: RouteGeometry] = [:]
+    /// Today's timetable per route (departures from each route's first stop). Empty until loaded,
+    /// and the app works as before without it.
+    private(set) var schedules: [String: DaySchedule] = [:]
+    private var schedulesLoaded: Date?
+    private var loadingSchedules = false
 
     var staleAfter: TimeInterval = 30
     private var lastBusUpdate: Date?
@@ -32,8 +37,15 @@ final class ShuttleStore {
     func route(for id: String) -> ShuttleRoute? { routesById[id] }
     func stop(_ id: String) -> ShuttleStop? { stopsById[id] }
 
-    var engine: ETAEngine { ETAEngine(geometries: geometries, buses: trackedBuses) }
-    var planner: TripPlanner { TripPlanner(geometries: geometries, stops: stopsById, buses: trackedBuses) }
+    /// Bus times that count the timetable: a bus waits at its first stop for its next departure.
+    /// Only today's timetable counts: a day-old one would say every trip is over.
+    var clock: BusClock {
+        let today = DaySchedule.startOfDay(.now)
+        return BusClock(geometries: geometries, buses: trackedBuses,
+                        schedules: schedules.filter { $0.value.day == today }, now: .now)
+    }
+    var engine: ETAEngine { ETAEngine(geometries: geometries, buses: trackedBuses, clock: clock) }
+    var planner: TripPlanner { TripPlanner(geometries: geometries, stops: stopsById, buses: trackedBuses, clock: clock) }
 
     func hasBuses(_ routeId: String) -> Bool { trackedBuses.contains { $0.bus.routeId == routeId } }
 
@@ -79,6 +91,86 @@ final class ShuttleStore {
         if let data = try? await api.stopsData() { apply(catalogData: data) }
     }
 
+    /// Today's timetable for every route, at its first stop. Reloaded every hour and when the
+    /// date changes. A route that fails to load has no timetable, so its buses drive straight
+    /// through as before; if nothing loads (offline), the last timetable is kept.
+    func refreshSchedules(now: Date = .now) async {
+        let today = DaySchedule.startOfDay(now)
+        var fresh: [String: DaySchedule] = [:]
+        for route in routes {
+            guard let first = route.stopIds.first,
+                  let data = try? await api.scheduleData(routeId: route.id, stopId: first, day: today),
+                  let day = DaySchedule.parse(data, routeId: route.id, stopId: first, day: today) else { continue }
+            fresh[route.id] = day
+        }
+        guard !fresh.isEmpty else { return }      // offline: keep what we had
+        schedules = fresh
+        schedulesLoaded = now
+    }
+
+    private var schedulesAreStale: Bool {
+        guard let loaded = schedulesLoaded else { return true }
+        return Date.now.timeIntervalSince(loaded) > 3600
+            || DaySchedule.startOfDay(loaded) != DaySchedule.startOfDay(.now)
+    }
+
+    // MARK: - A week of timetables (the Schedule screen)
+
+    /// Days loaded for the Schedule screen, keyed by route and date. Kept on the phone so the
+    /// screen opens fast and works offline; anything before today is dropped.
+    private(set) var weekDays: [String: DaySchedule] = ShuttleStore.loadSavedDays()
+    private static let savedDaysKey = "scheduleDays"
+
+    static func dayKey(_ routeId: String, _ day: Date) -> String {
+        "\(routeId)|\(Int(DaySchedule.startOfDay(day).timeIntervalSince1970))"
+    }
+
+    /// One route's timetable on one day, if it's been loaded.
+    func day(_ routeId: String, _ day: Date) -> DaySchedule? { weekDays[Self.dayKey(routeId, day)] }
+
+    /// Loads one route's timetable for one day, unless it's already here. Today's always reloads.
+    func loadDay(_ routeId: String, _ day: Date) async {
+        let start = DaySchedule.startOfDay(day)
+        let isToday = start == DaySchedule.startOfDay(.now)
+        if !isToday, self.day(routeId, start) != nil { return }
+        guard let first = route(for: routeId)?.stopIds.first,
+              let data = try? await api.scheduleData(routeId: routeId, stopId: first, day: start),
+              let parsed = DaySchedule.parse(data, routeId: routeId, stopId: first, day: start) else { return }
+        weekDays[Self.dayKey(routeId, start)] = parsed
+        saveDays()
+    }
+
+    private func saveDays() {
+        let today = DaySchedule.startOfDay(.now)
+        let kept = weekDays.filter { $0.value.day >= today }
+        if let data = try? JSONEncoder().encode(kept) { UserDefaults.standard.set(data, forKey: Self.savedDaysKey) }
+    }
+
+    private static func loadSavedDays() -> [String: DaySchedule] {
+        guard let data = UserDefaults.standard.data(forKey: savedDaysKey),
+              let days = try? JSONDecoder().decode([String: DaySchedule].self, from: data) else { return [:] }
+        let today = DaySchedule.startOfDay(.now)
+        return days.filter { $0.value.day >= today }
+    }
+
+    /// Today's timetable for one route, if loaded.
+    func schedule(for routeId: String) -> DaySchedule? {
+        guard let s = schedules[routeId], s.day == DaySchedule.startOfDay(.now) else { return nil }
+        return s
+    }
+
+    /// For a route with no bus out: what the timetable says, in a few words. "First trip 7:30 AM",
+    /// "Next trip 2:30 PM", "Done for today", "No service today", or, without a timetable,
+    /// "Not running now".
+    func idleStatus(for routeId: String, now: Date = .now) -> String {
+        guard let s = schedule(for: routeId) else { return "Not running now" }
+        guard s.hasService else { return "No service today" }
+        if let first = s.firstTrip, first > now { return "First trip \(Fmt.timetable(first))" }
+        if let next = s.nextDeparture(after: now) { return "Next trip \(Fmt.timetable(next))" }
+        if let last = s.lastTrip, last < now { return "Done for today" }
+        return "Not running now"
+    }
+
     func pollOnce() async {
         do {
             apply(busesData: try await api.busesData())
@@ -95,6 +187,14 @@ final class ShuttleStore {
         loadCatalogFromSnapshot()
         await refreshCatalog()
         while !Task.isCancelled {
+            // The timetable loads alongside, so the first buses don't wait for it.
+            if schedulesAreStale && !loadingSchedules {
+                loadingSchedules = true
+                Task {
+                    await refreshSchedules()
+                    loadingSchedules = false
+                }
+            }
             await pollOnce()
             try? await Task.sleep(for: .seconds(4))
         }

@@ -79,7 +79,7 @@ final class GoTrip {
     func tick(store: ShuttleStore, me: CLLocationCoordinate2D?) {
         guard var s = session else { return }
         if let me { lastLocation = me }
-        let events = s.update(me: me ?? lastLocation, buses: store.trackedBuses, now: .now)
+        let events = s.update(me: me ?? lastLocation, buses: store.trackedBuses, now: .now, clock: store.clock)
         session = s
         for e in events {
             switch e {

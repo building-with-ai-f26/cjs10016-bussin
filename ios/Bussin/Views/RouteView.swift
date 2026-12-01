@@ -15,6 +15,21 @@ struct RouteView: View {
                 // On a loop, buses past the last stop are heading to the first one: show them at the top.
                 let wrapFrom = g.isLoop ? (line.last?.distance ?? g.length) : g.length
                 Section {
+                    NavigationLink(value: Place.schedule(routeId)) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Weekly schedule")
+                                // With no bus out, say when the next one is due: "First trip 7:30 AM".
+                                if !store.hasBuses(routeId) {
+                                    Text(store.idleStatus(for: routeId)).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: "calendar")
+                        }
+                    }
+                }
+                Section {
                     ForEach(buses.filter { $0.distanceAlong >= wrapFrom }) { tb in
                         busRow(tb, route: route)
                     }
