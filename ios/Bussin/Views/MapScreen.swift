@@ -88,30 +88,8 @@ struct MapScreen: View {
                 .annotationTitles(.hidden)
             }
 
-            ForEach(store.trackedBuses + demoBuses) { tracked in
-                let bus = tracked.bus
-                // On its line, in its lane, at the latest reported spot. The marker slides there.
-                let spot = busSpot(tracked, distance: tracked.distanceAlong)
-                Annotation("Bus \(bus.number)", coordinate: spot) {
-                    RouteGlider(anchor: spot, proxy: proxy, camera: cameraClock,
-                                isMoving: { glides.glides[bus.id]?.isMoving(at: $0) ?? false },
-                                place: { busPlace(tracked, at: $0) }) { heading in
-                    Button { path = [.bus(bus.id)] } label: {
-                        BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
-                                  colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
-                                  // The way its route runs (Passio's own course is unreliable),
-                                  // measured on screen, so it follows the road when the map turns.
-                                  heading: heading,
-                                  isStale: bus.isStale,
-                                  isSelected: focus == .bus(bus.id))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Route \(store.route(for: bus.routeId)?.letter ?? "") bus \(bus.number)")
-                    .opacity(busDimmed(bus) ? 0.2 : tracked.isOffRoute ? 0.45 : 1)
-                    }
-                }
-                .annotationTitles(.hidden)
-            }
+            // Buses are drawn in their own layer over the map (BusLayer, below), not here, so they
+            // slide smoothly instead of vibrating.
 
             if case .trip(let d) = focus {
                 ForEach(Array(walkLegs(to: d).enumerated()), id: \.offset) { _, leg in
@@ -156,6 +134,24 @@ struct MapScreen: View {
         .onTapGesture { point in
             guard !isOnMarker(point, proxy: proxy) else { return }
             withAnimation { detent = SheetHost.peek }
+        }
+        .overlay {
+            BusLayer(buses: store.trackedBuses + demoBuses, proxy: proxy, camera: cameraClock, glides: glides,
+                     place: { busPlace($0, at: $1) }) { tracked, heading in
+                let bus = tracked.bus
+                Button { path = [.bus(bus.id)] } label: {
+                    BusMarker(letter: store.route(for: bus.routeId)?.letter ?? "?",
+                              colorHex: store.route(for: bus.routeId)?.colorHex ?? "#8E8E93",
+                              // The way its route runs (Passio's own course is unreliable),
+                              // measured on screen, so it follows the road when the map turns.
+                              heading: heading,
+                              isStale: bus.isStale,
+                              isSelected: focus == .bus(bus.id))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Route \(store.route(for: bus.routeId)?.letter ?? "") bus \(bus.number)")
+                .opacity(busDimmed(bus) ? 0.2 : tracked.isOffRoute ? 0.45 : 1)
+            }
         }
         }
         .overlay(alignment: .top) {
@@ -320,15 +316,15 @@ struct MapScreen: View {
         return "\(b.bus.coordinate.latitude),\(b.bus.coordinate.longitude)"
     }
 
-    /// Is this screen point on a stop or bus? Stops are 32 pt targets; buses get more room
-    /// because they slide toward their newest position between feed updates.
+    /// Is this screen point on a stop or bus? Stops are 32 pt targets. Buses sit in their own
+    /// layer above the map, which takes taps on them first; this is a margin around where each is drawn.
     private func isOnMarker(_ point: CGPoint, proxy: MapProxy) -> Bool {
         func near(_ c: CLLocationCoordinate2D, within r: CGFloat) -> Bool {
             guard let s = proxy.convert(c, to: .local) else { return false }
             return hypot(s.x - point.x, s.y - point.y) <= r
         }
         return store.stops.contains { near($0.coordinate, within: 22) }
-            || (store.trackedBuses + demoBuses).contains { near($0.bus.coordinate, within: 44) }
+            || (store.trackedBuses + demoBuses).contains { near(busPlace($0, at: .now).coordinate, within: 26) }
     }
 
     /// The shuttle option picked on the trip screen, if one is showing.
@@ -417,23 +413,22 @@ struct MapScreen: View {
         return onLane
     }
 
-    /// Where a bus is drawn at a moment while it slides, and a point 10 m further along its line,
-    /// which sets the arrow. An unsure bus (one that might be on either side of a two-way street)
-    /// or one off its route gets no arrow.
-    private func busPlace(_ tracked: TrackedBus, at date: Date) -> (coordinate: CLLocationCoordinate2D, ahead: CLLocationCoordinate2D?) {
+    /// Where a bus is drawn at a moment while it slides, plus points 15 m behind and ahead on its
+    /// line, which set the arrow. An unsure bus (one that might be on either side of a two-way
+    /// street) or one off its route gets no arrow.
+    private func busPlace(_ tracked: TrackedBus, at date: Date)
+        -> (coordinate: CLLocationCoordinate2D, behind: CLLocationCoordinate2D?, ahead: CLLocationCoordinate2D?) {
         guard let glide = glides.glides[tracked.id], let g = store.geometries[tracked.bus.routeId], !tracked.isOffRoute
-        else { return (busSpot(tracked, distance: tracked.distanceAlong), nil) }
+        else { return (busSpot(tracked, distance: tracked.distanceAlong), nil, nil) }
         let d = glide.distance(at: date)
-        guard tracked.heading != nil else { return (busSpot(tracked, distance: d), nil) }
-        // Near the end of a one-way line, look back instead of ahead and flip, so there's always a direction.
-        let ahead = g.isLoop ? (d + 10).truncatingRemainder(dividingBy: g.length) : min(g.length, d + 10)
-        if !g.isLoop, ahead - d < 5 {
-            let here = busSpot(tracked, distance: d), back = busSpot(tracked, distance: max(0, d - 10))
-            let flipped = CLLocationCoordinate2D(latitude: 2 * here.latitude - back.latitude,
-                                                 longitude: 2 * here.longitude - back.longitude)
-            return (here, flipped)
+        let here = busSpot(tracked, distance: d)
+        guard tracked.heading != nil else { return (here, nil, nil) }
+        func along(_ x: Double) -> Double {
+            guard g.isLoop else { return max(0, min(g.length, x)) }
+            let r = x.truncatingRemainder(dividingBy: g.length)
+            return r < 0 ? r + g.length : r
         }
-        return (busSpot(tracked, distance: d), busSpot(tracked, distance: ahead))
+        return (here, busSpot(tracked, distance: along(d - 15)), busSpot(tracked, distance: along(d + 15)))
     }
 
     /// No bus out on this route right now (Route W on a weekday), so it shouldn't cover the routes
