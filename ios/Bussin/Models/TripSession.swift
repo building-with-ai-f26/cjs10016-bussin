@@ -56,6 +56,8 @@ struct TripSession {
     private var besideBusId: Int?
     private var besideCount = 0
     private var lastGap: Double?
+    /// The timetable for this update, if loaded: a bus waiting at its first stop leaves on schedule.
+    private var clock: BusClock?
 
     init?(option: TripPlanner.Option, destination: CLLocationCoordinate2D,
           geometry g: RouteGeometry, stops: [String: ShuttleStop], now: Date) {
@@ -94,7 +96,9 @@ struct TripSession {
     var nextStopId: String? { rideStops.first { $0.offset > progress + Self.passedBy }?.stopId }
 
     /// Feed in the latest location and buses. Returns what just happened, if anything.
-    mutating func update(me: CLLocationCoordinate2D?, buses: [TrackedBus], now: Date) -> [Event] {
+    /// `clock` adds the timetable: a bus waiting at its first stop leaves at its scheduled time.
+    mutating func update(me: CLLocationCoordinate2D?, buses: [TrackedBus], now: Date, clock: BusClock? = nil) -> [Event] {
+        self.clock = clock
         guard !isOver else { return [] }
         if now.timeIntervalSince(startedAt) > Self.maxDuration { return timeOut(.tooLong) }
         if step == .toStop || step == .atStop, now.timeIntervalSince(startedAt) > Self.maxWaitToBoard {
@@ -240,7 +244,7 @@ struct TripSession {
         }
         lastGap = currentGap
         if let current, let gap = currentGap {
-            busSecondsAway = gap / max(current.speed, 1)
+            busSecondsAway = clock?.seconds(current, ahead: gap) ?? gap / max(current.speed, 1)
         } else {
             busSecondsAway = nil
         }
@@ -275,7 +279,8 @@ struct TripSession {
         }
         if let b = buses.first(where: { $0.id == busId }) {
             accept(riddenMeters(to: b.distanceAlong))
-            rideSecondsLeft = max(0, option.rideMeters - progress) / max(b.speed, 1)
+            let left = max(0, option.rideMeters - progress)
+            rideSecondsLeft = clock?.seconds(b, ahead: left, boarding: false) ?? left / max(b.speed, 1)
         } else if let me {
             let p = g.project(me)
             if p.offsetMeters <= Self.onRoute { accept(riddenMeters(to: p.distanceAlong)) }

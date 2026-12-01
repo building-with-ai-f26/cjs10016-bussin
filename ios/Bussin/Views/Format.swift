@@ -22,4 +22,16 @@ enum Fmt {
     }()
 
     static func clock(_ date: Date) -> String { clockFormatter.string(from: date) }
+
+    /// "7:25 AM": for timetables, where morning and evening times sit side by side. New York time,
+    /// since that's the timetable's clock.
+    private static let timetableFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "America/New_York")
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    static func timetable(_ date: Date) -> String { timetableFormatter.string(from: date) }
 }

@@ -43,7 +43,7 @@ struct MapScreen: View {
 
     private var focusedRouteIds: Set<String>? {
         switch focus {
-        case .route(let id): return [id]
+        case .route(let id), .schedule(let id): return [id]
         case .stop(let id): return Set(store.stop(id)?.routeIds ?? [])
         case .bus(let id): return store.trackedBuses.first { $0.id == id }.map { [$0.bus.routeId] }
         case .trip: return tripSelection.map { [$0.routeId] } ?? []   // walking: every route dims
@@ -453,7 +453,7 @@ struct MapScreen: View {
 
     private func cameraForFocus() -> MapCameraPosition {
         switch focus {
-        case .route(let id):
+        case .route(let id), .schedule(let id):
             guard let r = store.route(for: id) else { return .region(Self.nyu) }
             return .region(regionAbovePanel(fitting: r.coordinates))
         case .stop(let id):

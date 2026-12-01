@@ -32,6 +32,7 @@ struct SheetHost: View {
                                                 userCoordinate: userCoordinate, from: $tripFrom, selection: $tripSelection,
                                                 go: go, onGo: { path = [.go] })
                     case .go: GoView(store: store, go: go, path: $path)
+                    case .schedule(let id): ScheduleView(store: store, routeId: id)
                     }
                 }
         }

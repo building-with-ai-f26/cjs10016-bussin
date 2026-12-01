@@ -109,6 +109,11 @@ struct HomeView: View {
             }
 
             Section("All routes") {
+                if let first = store.routes.first {
+                    NavigationLink(value: Place.schedule(first.id)) {
+                        Label("Weekly schedules", systemImage: "calendar")
+                    }
+                }
                 ForEach(store.routes) { route in
                     let count = store.trackedBuses.filter { $0.bus.routeId == route.id }.count
                     NavigationLink(value: Place.route(route.id)) {
@@ -118,7 +123,7 @@ struct HomeView: View {
                                 .frame(width: RowMetrics.iconColumn)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(route.name)
-                                Text(count > 0 ? "\(count) \(count == 1 ? "bus" : "buses") running" : "Not running now")
+                                Text(count > 0 ? "\(count) \(count == 1 ? "bus" : "buses") running" : store.idleStatus(for: route.id))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -198,7 +203,8 @@ struct HomeView: View {
             ForEach(deps) { dep in
                 if let route = store.route(for: dep.routeId) {
                     NavigationLink(value: Place.route(route.id)) {
-                        DepartureRow(route: route, next: dep.next, then: dep.then)
+                        DepartureRow(route: route, next: dep.next, then: dep.then,
+                                     leaves: store.engine.scheduledDeparture(routeId: route.id, stopId: stop.id))
                     }
                 }
             }
