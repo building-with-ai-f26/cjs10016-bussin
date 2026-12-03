@@ -55,6 +55,8 @@ struct TripPlanner {
     let buses: [TrackedBus]
     /// The timetable's waits at each route's first stop. Without one, buses drive straight through.
     var clock: BusClock? = nil
+    /// Scheduled trips for "arrive by" past the live horizon, or on a route with no bus out yet.
+    var timetable: TimetableTrips? = nil
 
     /// A bus you could catch: when you'd board, how far it drives to get to you, and which bus.
     typealias Catch = (time: Double, ahead: Double, busId: Int)
@@ -79,6 +81,8 @@ struct TripPlanner {
         var rideMeters = 0.0
         /// The bus this plan counts on catching. Go mode follows it.
         var busId: Int?
+        /// Planned from the timetable, not a live bus: when the trip leaves the route's first stop.
+        var departure: Date? = nil
         var id: String { routeId }
         /// How long until you'd need to start walking to the stop to make this bus. Zero means now.
         var leaveIn: Double { max(0, busArrives - walkToStop - TripPlanner.boardingBuffer) }
@@ -165,8 +169,20 @@ struct TripPlanner {
                               deadline: Double, walk: Double, realWalk: WalkLeg?,
                               running: Set<String>, walks: WalkLookup) -> Plan {
         let walkLeave = deadline - walk
-        let options = running.sorted()
-            .compactMap { arriveByOption(routeId: $0, from: origin, to: dest, deadline: deadline, walks: walks) }
+        // Live buses count only within the hour (arriveByHorizon). The timetable covers the rest:
+        // tomorrow morning, or a route whose buses aren't out yet. When both have an answer, the
+        // live bus wins unless the timetable lets you leave later: within the hour that's the live
+        // bus, and tomorrow it's the timetable.
+        let scheduled = Set(timetable?.servingRouteIds ?? [])
+        let options = running.union(scheduled).sorted()
+            .compactMap { id -> Option? in
+                let live = running.contains(id)
+                    ? arriveByOption(routeId: id, from: origin, to: dest, deadline: deadline, walks: walks) : nil
+                guard let planned = timetable?.option(routeId: id, from: origin, to: dest, deadline: deadline, walks: walks)
+                else { return live }
+                guard let live else { return planned }
+                return planned.leaveIn > max(live.leaveIn, Self.arriveByHorizon) ? planned : live
+            }
             .filter {
                 let leavesLater = $0.leaveIn > walkLeave + Self.mustBeatWalkingBy
                 return (leavesLater || walk >= Self.slowerShuttleNeedsWalk || walkLeave < 0 || walk > Self.tooFarToWalk)
@@ -184,7 +200,7 @@ struct TripPlanner {
         }
         return Plan(options: Array(options), walkSeconds: walk,
                     walkMeters: realWalk?.meters ?? Walk.meters(origin, dest),
-                    verdict: verdict, idleRouteIds: idleRoutes(near: dest, running: running),
+                    verdict: verdict, idleRouteIds: idleRoutes(near: dest, running: running.union(scheduled)),
                     isEstimate: realWalk == nil || options.contains { $0.isEstimate }, arriveBy: deadline)
     }
 

@@ -18,8 +18,11 @@ struct TripView: View {
     @State private var choseShuttle = false
     @State private var pickingFrom = false
     @State private var arriveMode = false
-    /// The "arrive by" time. Starts 30 minutes out, on the next 5-minute mark.
+    /// The "arrive by" time. Starts 30 minutes out, on the next 5-minute mark (late at night,
+    /// tomorrow at 9 AM).
     @State private var arriveTime = TripView.defaultArriveTime()
+    /// True while the timetable for the chosen day is still loading.
+    @State private var loadingTimetable = false
 
     /// 715 Broadway stands in until location arrives (PRODUCT.md).
     static let hub = CLLocationCoordinate2D(latitude: 40.72927, longitude: -73.99394)
@@ -34,11 +37,15 @@ struct TripView: View {
         guard let from else { return true }
         return Walk.meters(me, from.coordinate) / Walk.detour <= goReadyMeters
     }
+    /// Live buses for leaving now; with "arrive by", the timetable too, for the day you picked.
+    private var planner: TripPlanner { arriveMode ? store.planner(arrivingBy: arriveTime) : store.planner }
     private var plan: TripPlanner.Plan {
-        store.planner.plan(from: origin, to: destination.coordinate,
-                           arriveBy: arriveMode ? arriveTime.timeIntervalSinceNow : nil,
-                           walks: { walks.leg($0, $1) })
+        planner.plan(from: origin, to: destination.coordinate,
+                     arriveBy: arriveMode ? arriveTime.timeIntervalSinceNow : nil,
+                     walks: { walks.leg($0, $1) })
     }
+    /// More than an hour out, the answer comes from the timetable, so times read like one: "8:05 AM".
+    private var planningAhead: Bool { arriveMode && arriveTime.timeIntervalSinceNow > TripPlanner.arriveByHorizon }
 
     /// The walks worth asking Apple Maps about: the whole way, plus to and from each shortlisted stop.
     private var legsNeeded: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] {
@@ -47,7 +54,9 @@ struct TripView: View {
         if Walk.seconds(origin, destination.coordinate) <= 2 * TripPlanner.tooFarToWalk {
             legs.append((origin, destination.coordinate))
         }
-        for o in store.planner.candidates(from: origin, to: destination.coordinate) {
+        var options = store.planner.candidates(from: origin, to: destination.coordinate)
+        if arriveMode { options += plan.options.filter { $0.departure != nil } }
+        for o in options {
             if let b = store.stop(o.boardStopId) { legs.append((origin, b.coordinate)) }
             if let a = store.stop(o.alightStopId) { legs.append((a.coordinate, destination.coordinate)) }
         }
@@ -59,7 +68,7 @@ struct TripView: View {
     private func report() {
         guard !reported, store.feedState == .live else { return }
         reported = true
-        Analytics.planned(plan, store: store)
+        Analytics.planned(plan, store: store, ahead: planningAhead)
     }
 
     var body: some View {
@@ -81,11 +90,14 @@ struct TripView: View {
                     Analytics.capture("arrive_by_toggled", ["on": on])
                 }
                 if arriveMode {
-                    // Up to 2 hours ahead, so long rides fit. The planner only counts on buses due within
-                    // about an hour (TripPlanner.arriveByHorizon): past that the live feed is guessing.
-                    DatePicker("Arrive by", selection: $arriveTime,
-                               in: Date.now.addingTimeInterval(5 * 60)...Date.now.addingTimeInterval(2 * 3600),
-                               displayedComponents: .hourAndMinute)
+                    // Any time through tomorrow night, so you can plan the morning the night before.
+                    // Within the hour the live buses answer; past that, NYU's timetable.
+                    DatePicker("Arrive by", selection: $arriveTime, in: Self.arriveRange(),
+                               displayedComponents: [.date, .hourAndMinute])
+                    if planningAhead {
+                        Label(timetableNote(plan), systemImage: "calendar")
+                            .font(.footnote).foregroundStyle(Color.secondary)
+                    }
                     if plan.options.isEmpty, (plan.walkLeaveIn ?? 0) < 0 {
                         Text(tooSoonNote())
                             .font(.footnote).foregroundStyle(Color.secondary)
@@ -153,6 +165,13 @@ struct TripView: View {
             selection = (choseShuttle || plan.verdict == .shuttle) ? new.first : nil
         }
         .task(id: legsNeeded.map { WalkTimes.key($0.0, $0.1) }) { await walks.fetch(legsNeeded) }
+        // The chosen day's timetable (and the night before's, for trips after midnight).
+        .task(id: arriveMode ? DaySchedule.startOfDay(arriveTime) : nil) {
+            guard arriveMode, !store.hasTimetable(for: arriveTime) else { return }
+            loadingTimetable = true
+            await store.loadTimetable(for: arriveTime)
+            loadingTimetable = false
+        }
         // Report the answer once the walking times are real, or after 5 seconds if Apple is slow.
         .onChange(of: plan.isEstimate, initial: true) { _, estimate in if !estimate { report() } }
         .task { try? await Task.sleep(for: .seconds(5)); report() }
@@ -209,7 +228,13 @@ struct TripView: View {
         HStack(spacing: 12) {
             if let r = store.route(for: o.routeId) { RouteBadge(letter: r.letter, colorHex: r.colorHex) }
             VStack(alignment: .leading, spacing: 2) {
-                if arriveMode {
+                if let departure = o.departure, o.leaveIn > Self.goSoonSeconds {
+                    // From the timetable: clock times, since "leave in 11 hr" helps nobody.
+                    Text("Leave at \(clock(Date.now.addingTimeInterval(o.leaveIn)))")
+                        .font(.headline).foregroundStyle(Color.primary)
+                    Text("Bus leaves \(firstStopName(o)) \(clock(departure)) · arrive about \(clock(Date.now.addingTimeInterval(o.total)))")
+                        .font(.footnote).foregroundStyle(Color.secondary)
+                } else if arriveMode {
                     LiveLabel(text: o.leaveIn < 45 ? "Leave now" : "Leave in \(Fmt.minutes(o.leaveIn))")
                     Text("Bus at \(Fmt.clock(Date.now.addingTimeInterval(o.busArrives))) · arrive \(Fmt.clock(Date.now.addingTimeInterval(o.total)))")
                         .font(.footnote).foregroundStyle(Color.secondary)
@@ -221,7 +246,7 @@ struct TripView: View {
             }
             Spacer()
             // Arrive by: the trip from when you leave, not counting the time before you need to go.
-            Text(about(o.isEstimate) + Fmt.minutes(arriveMode ? o.total - o.leaveIn : o.total))
+            Text(about(o.isEstimate || o.departure != nil) + Fmt.minutes(arriveMode ? o.total - o.leaveIn : o.total))
                 .font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
         }
         .padding(.vertical, 4)
@@ -244,7 +269,7 @@ struct TripView: View {
         HStack {
             Label(text, systemImage: icon)
             Spacer(minLength: 8)
-            Text(Fmt.clock(Date.now.addingTimeInterval(seconds)))
+            Text(clock(Date.now.addingTimeInterval(seconds)))
                 .font(.subheadline.monospacedDigit()).foregroundStyle(Color.secondary)
         }
     }
@@ -287,7 +312,7 @@ struct TripView: View {
             Text("Go appears once you're at \(from.name).").font(.footnote).foregroundStyle(Color.secondary)
         } else if arriveMode, o.leaveIn > Self.goSoonSeconds {
             // Go follows the next bus to come by, so it waits until the one this plan counts on is the next.
-            Text("Go appears when it's time to leave, at \(Fmt.clock(Date.now.addingTimeInterval(o.leaveIn))).")
+            Text("Go appears when it's time to leave, at \(clock(Date.now.addingTimeInterval(o.leaveIn))).")
                 .font(.footnote).foregroundStyle(Color.secondary)
         } else {
             goButtonReady(o)
@@ -337,27 +362,73 @@ struct TripView: View {
         guard let leave = plan.walkLeaveIn else {
             return "\(distance) · arrive \(Fmt.clock(Date.now.addingTimeInterval(plan.walkSeconds)))"
         }
-        if leave < 0 { return "\(distance) · too late for \(Fmt.clock(arriveTime))" }
-        return "\(distance) · leave by \(Fmt.clock(Date.now.addingTimeInterval(leave)))"
+        if leave < 0 { return "\(distance) · too late for \(clock(arriveTime))" }
+        return "\(distance) · leave by \(clock(Date.now.addingTimeInterval(leave)))"
     }
 
     /// "Nothing gets you there by 4:52. The earliest is 5:07, leaving now."
     private func tooSoonNote() -> String {
         let now = store.planner.plan(from: origin, to: destination.coordinate, walks: { walks.leg($0, $1) })
         let soonest = min(now.options.first?.total ?? .infinity, now.walkSeconds)
-        return "Nothing gets you there by \(Fmt.clock(arriveTime)). The earliest is \(Fmt.clock(Date.now.addingTimeInterval(soonest))), leaving now."
+        return "Nothing gets you there by \(clock(arriveTime)). The earliest is \(Fmt.clock(Date.now.addingTimeInterval(soonest))), leaving now."
     }
 
-    static func defaultArriveTime() -> Date {
-        let target = Date.now.addingTimeInterval(30 * 60)
+    /// Five minutes from now to the end of tomorrow, New York time.
+    static func arriveRange(now: Date = .now) -> ClosedRange<Date> {
+        let end = DaySchedule.calendar.date(byAdding: .day, value: 2, to: DaySchedule.startOfDay(now))!
+        return now.addingTimeInterval(5 * 60)...end.addingTimeInterval(-60)
+    }
+
+    static func defaultArriveTime(now: Date = .now) -> Date {
+        // From 9 PM on, you're planning tomorrow morning.
+        if DaySchedule.calendar.component(.hour, from: now) >= 21,
+           let tomorrow = DaySchedule.calendar.date(byAdding: .day, value: 1, to: DaySchedule.startOfDay(now)) {
+            return tomorrow.addingTimeInterval(9 * 3600)
+        }
+        let target = now.addingTimeInterval(30 * 60)
         let fiveMinutes = 5 * 60.0
         return Date(timeIntervalSinceReferenceDate: (target.timeIntervalSinceReferenceDate / fiveMinutes).rounded(.up) * fiveMinutes)
     }
 
     private func idleNote(_ names: [String]) -> String {
-        names.count == 1
-            ? "\(names[0]) also stops near here, but isn't running right now."
-            : "\(names.joined(separator: ", ")) also stop near here, but aren't running right now."
+        let when = planningAhead ? "then" : "right now"
+        return names.count == 1
+            ? "\(names[0]) also stops near here, but isn't running \(when)."
+            : "\(names.joined(separator: ", ")) also stop near here, but aren't running \(when)."
+    }
+
+    // MARK: Planning ahead
+
+    /// A clock time. Planning ahead it's a timetable time, "8:05 AM", with the day when it isn't today.
+    private func clock(_ date: Date) -> String {
+        guard planningAhead else { return Fmt.clock(date) }
+        return Fmt.timetable(date) + (Self.dayWord(date).map { " \($0)" } ?? "")
+    }
+
+    /// Nil for today, "tomorrow", or the weekday.
+    static func dayWord(_ date: Date, now: Date = .now) -> String? {
+        let day = DaySchedule.startOfDay(date), today = DaySchedule.startOfDay(now)
+        if day == today { return nil }
+        if day == DaySchedule.calendar.date(byAdding: .day, value: 1, to: today) { return "tomorrow" }
+        return ScheduleView.weekday(date)
+    }
+
+    /// "From NYU's timetable · Tomorrow, Thursday", or why there's nothing to show yet.
+    private func timetableNote(_ plan: TripPlanner.Plan) -> String {
+        let day = Self.dayWord(arriveTime).map { $0 == "tomorrow" ? "Tomorrow, \(ScheduleView.weekday(arriveTime))" : $0 }
+            ?? "Today"
+        if loadingTimetable { return "Loading NYU's timetable for \(day.lowercased())…" }
+        if !store.hasTimetable(for: arriveTime) { return "Couldn't load the timetable. Check your connection." }
+        if planner.timetable?.servingRouteIds.isEmpty ?? true {
+            let when = Self.dayWord(arriveTime).map { $0 == "tomorrow" ? "tomorrow" : "on \($0)" } ?? "the rest of today"
+            return "No shuttles run \(when)."
+        }
+        return "From NYU's timetable · \(day). Times are estimates."
+    }
+
+    /// Where the trip's bus starts out: 715 Broadway for every route but C.
+    private func firstStopName(_ o: TripPlanner.Option) -> String {
+        store.route(for: o.routeId)?.stopIds.first.flatMap { store.stop($0)?.name } ?? "its first stop"
     }
 
     private func openInMaps() {
