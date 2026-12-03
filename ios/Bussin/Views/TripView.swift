@@ -399,10 +399,12 @@ struct TripView: View {
 
     // MARK: Planning ahead
 
-    /// A clock time. Planning ahead it's a timetable time, "8:05 AM", with the day when it isn't today.
+    /// A clock time. Planning ahead it's a timetable time, "8:05 AM". The note above names the day,
+    /// so a time only says its own day when that's different (leaving tonight for 12:30 AM).
     private func clock(_ date: Date) -> String {
         guard planningAhead else { return Fmt.clock(date) }
-        return Fmt.timetable(date) + (Self.dayWord(date).map { " \($0)" } ?? "")
+        let sameDay = DaySchedule.startOfDay(date) == DaySchedule.startOfDay(arriveTime)
+        return Fmt.timetable(date) + (sameDay ? "" : Self.dayWord(date).map { " \($0)" } ?? " today")
     }
 
     /// Nil for today, "tomorrow", or the weekday.
