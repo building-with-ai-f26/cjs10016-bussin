@@ -94,9 +94,8 @@ struct TripView: View {
                     // Within the hour the live buses answer; past that, NYU's timetable.
                     DatePicker("Arrive by", selection: $arriveTime, in: Self.arriveRange(),
                                displayedComponents: [.date, .hourAndMinute])
-                    if planningAhead {
-                        Label(timetableNote(plan), systemImage: "calendar")
-                            .font(.footnote).foregroundStyle(Color.secondary)
+                    if planningAhead, let note = timetableNote() {
+                        Text(note).font(.footnote).foregroundStyle(Color.secondary)
                     }
                     if plan.options.isEmpty, (plan.walkLeaveIn ?? 0) < 0 {
                         Text(tooSoonNote())
@@ -232,11 +231,11 @@ struct TripView: View {
                     // From the timetable: clock times, since "leave in 11 hr" helps nobody.
                     Text("Leave at \(clock(Date.now.addingTimeInterval(o.leaveIn)))")
                         .font(.headline).foregroundStyle(Color.primary)
-                    Text("Bus leaves \(firstStopName(o)) \(clock(departure)) · arrive about \(clock(Date.now.addingTimeInterval(o.total)))")
+                    Text("Bus leaves \(firstStopName(o)) \(clock(departure))")
                         .font(.footnote).foregroundStyle(Color.secondary)
                 } else if arriveMode {
                     LiveLabel(text: o.leaveIn < 45 ? "Leave now" : "Leave in \(Fmt.minutes(o.leaveIn))")
-                    Text("Bus at \(Fmt.clock(Date.now.addingTimeInterval(o.busArrives))) · arrive \(Fmt.clock(Date.now.addingTimeInterval(o.total)))")
+                    Text("Bus at \(Fmt.clock(Date.now.addingTimeInterval(o.busArrives)))")
                         .font(.footnote).foregroundStyle(Color.secondary)
                 } else {
                     LiveLabel(text: "Bus in \(Fmt.eta(o.busArrives).lowercased())")
@@ -415,17 +414,14 @@ struct TripView: View {
         return ScheduleView.weekday(date)
     }
 
-    /// "From NYU's timetable · Tomorrow, Thursday", or why there's nothing to show yet.
-    private func timetableNote(_ plan: TripPlanner.Plan) -> String {
-        let day = Self.dayWord(arriveTime).map { $0 == "tomorrow" ? "Tomorrow, \(ScheduleView.weekday(arriveTime))" : $0 }
-            ?? "Today"
-        if loadingTimetable { return "Loading NYU's timetable for \(day.lowercased())…" }
+    /// Only when something's missing: still loading, offline, or no shuttles that day.
+    private func timetableNote() -> String? {
+        if loadingTimetable { return "Loading the timetable…" }
         if !store.hasTimetable(for: arriveTime) { return "Couldn't load the timetable. Check your connection." }
         if planner.timetable?.servingRouteIds.isEmpty ?? true {
-            let when = Self.dayWord(arriveTime).map { $0 == "tomorrow" ? "tomorrow" : "on \($0)" } ?? "the rest of today"
-            return "No shuttles run \(when)."
+            return "No shuttles run " + (Self.dayWord(arriveTime).map { $0 == "tomorrow" ? "tomorrow." : "on \($0)." } ?? "the rest of today.")
         }
-        return "From NYU's timetable · \(day). Times are estimates."
+        return nil
     }
 
     /// Where the trip's bus starts out: 715 Broadway for every route but C.
