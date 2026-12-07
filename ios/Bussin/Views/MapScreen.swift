@@ -107,10 +107,11 @@ struct MapScreen: View {
                 Marker(d.name, coordinate: d.coordinate).tint(.red)
             }
 
-            // Which way you're facing, as a beam from your blue dot, while Go runs.
-            if case .go = focus, let me = go.lastLocation, let facing = location.heading {
+            // Which way you're facing, as a cone under your blue dot. Apple's own cone only shows when
+            // the map turns with you, and Bussin's map stays north up, so Bussin draws its own.
+            if let me = location.here {
                 Annotation("", coordinate: me, anchor: .center) {
-                    HeadingBeam().rotationEffect(.degrees(facing - mapHeading))
+                    FacingConeView(location: location, mapHeading: mapHeading)
                 }
                 .annotationTitles(.hidden)
             }
@@ -515,20 +516,34 @@ struct MapScreen: View {
     }
 }
 
-/// A soft blue beam pointing up (north before rotation), like the one Apple Maps draws from your dot.
-private struct HeadingBeam: View {
+/// A soft blue cone from your dot toward where the phone is facing, like Apple Maps draws.
+/// It reads the compass itself, so a new reading redraws only the cone, not the whole map.
+/// Hidden while the compass is off or too unsure (`LocationAccess.facing` is nil).
+private struct FacingConeView: View {
+    let location: LocationAccess
+    let mapHeading: Double      // degrees the map is turned; the cone turns back by that much
+
     var body: some View {
-        Wedge(spread: 50)
-            .fill(RadialGradient(colors: [Color.blue.opacity(0.55), Color.blue.opacity(0)],
-                                 center: .center, startRadius: 4, endRadius: 40))
-            .frame(width: 80, height: 80)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        if let facing = location.facing {
+            Wedge(spread: facing.spread)
+                .fill(RadialGradient(colors: [Color.blue.opacity(0.6), Color.blue.opacity(0)],
+                                     center: .center, startRadius: 8, endRadius: 52))
+                .frame(width: 104, height: 104)
+                .rotationEffect(.degrees(facing.degrees - mapHeading))
+                // The easing: each reading turns (or widens) the cone smoothly instead of snapping.
+                .animation(.easeOut(duration: 0.4), value: facing)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
 private struct Wedge: Shape {
-    let spread: Double      // degrees
+    var spread: Double      // degrees
+    var animatableData: Double {
+        get { spread }
+        set { spread = newValue }
+    }
     func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)
         var p = Path()
