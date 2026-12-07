@@ -20,12 +20,23 @@ final class StopPlacementTests: XCTestCase {
         return out
     }
 
+    /// Placement with each route drawn in its lane, as the map does.
+    private func placement(stops: [ShuttleStop], geometries: [String: RouteGeometry],
+                               lanes: RouteLanes?, laneRouteIds: Set<String>) -> Bussin.StopPlacement {
+        var lines: [String: [CLLocationCoordinate2D]] = [:]
+        for (id, g) in geometries {
+            lines[id] = laneRouteIds.contains(id) ? lanes?.lines[id] : nil
+            if lines[id] == nil { lines[id] = stride(from: 0.0, through: g.length, by: 5).map { g.pointCoordinate(at: $0) } }
+        }
+        return Bussin.StopPlacement(stops: stops, geometries: geometries, lines: lines, laneWidth: 6)
+    }
+
     /// A stop at the curb, 8 m east of a route alone on its street.
     func testAStopBesideItsLineIsDrawnOnIt() throws {
         let a = route("A", [c(0, 0), c(0, 400)])
         let stop = ShuttleStop(id: "s", name: "Curb", coordinate: c(8, 200), routeIds: ["A"])
-        let placed = StopPlacement(stops: [stop], geometries: try geometries([a]), lanes: nil, laneRouteIds: [])
-        let at = p(try XCTUnwrap(placed.coordinate(of: "s", inColor: { _ in true })))
+        let placed = placement(stops: [stop], geometries: try geometries([a]), lanes: nil, laneRouteIds: [])
+        let at = p(try XCTUnwrap(placed.place("s", inColor: { _ in true })?.coordinate))
         XCTAssertEqual(at.x, 0, accuracy: 0.5)
         XCTAssertEqual(at.y, 200, accuracy: 0.5)
     }
@@ -36,8 +47,8 @@ final class StopPlacementTests: XCTestCase {
         let a = route("A", [c(0, 0), c(0, 400)]), b = route("B", [c(0, 0), c(0, 400)])
         let lanes = RouteLanes(routes: [("A", a.coordinates), ("B", b.coordinates)], laneWidth: 6)
         let stop = ShuttleStop(id: "s", name: "Shared", coordinate: c(8, 200), routeIds: ["A", "B"])
-        let placed = StopPlacement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes, laneRouteIds: ["A", "B"])
-        let at = p(try XCTUnwrap(placed.coordinate(of: "s", inColor: { _ in true })))
+        let placed = placement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes, laneRouteIds: ["A", "B"])
+        let at = p(try XCTUnwrap(placed.place("s", inColor: { _ in true })?.coordinate))
         XCTAssertEqual(at.x, 0, accuracy: 0.5)
     }
 
@@ -47,19 +58,43 @@ final class StopPlacementTests: XCTestCase {
         let a = route("A", [c(0, 0), c(0, 400)]), b = route("B", [c(0, 0), c(0, 400)])
         let lanes = RouteLanes(routes: [("A", a.coordinates), ("B", b.coordinates)], laneWidth: 6)
         let stop = ShuttleStop(id: "s", name: "Shared", coordinate: c(8, 200), routeIds: ["A", "B"])
-        let placed = StopPlacement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes, laneRouteIds: ["A", "B"])
-        let at = p(try XCTUnwrap(placed.coordinate(of: "s", inColor: { $0 == "A" })))
+        let placed = placement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes, laneRouteIds: ["A", "B"])
+        let at = p(try XCTUnwrap(placed.place("s", inColor: { $0 == "A" })?.coordinate))
         let aStrand = p(lanes.shift([c(0, 200)], onRoute: "A")[0])
         XCTAssertEqual(at.x, aStrand.x, accuracy: 0.5)
         XCTAssertEqual(abs(at.x), 3, accuracy: 0.5, "half a lane off the middle")
+    }
+
+    /// The pill for a two-strand ribbon is as long as the strands are apart, lies across the
+    /// street, and names both routes.
+    func testARibbonStopKnowsHowWideTheRibbonIs() throws {
+        let a = route("A", [c(0, 0), c(0, 400)]), b = route("B", [c(0, 0), c(0, 400)])
+        let lanes = RouteLanes(routes: [("A", a.coordinates), ("B", b.coordinates)], laneWidth: 6)
+        let stop = ShuttleStop(id: "s", name: "Shared", coordinate: c(8, 200), routeIds: ["A", "B"])
+        let placed = try XCTUnwrap(placement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes,
+                                                 laneRouteIds: ["A", "B"]).place("s", inColor: { _ in true }))
+        XCTAssertEqual(placed.spanMeters, 6, accuracy: 0.5)
+        XCTAssertEqual(placed.bearing, 0, accuracy: 1, "the line runs north")
+        XCTAssertEqual(Set(placed.routeIds), ["A", "B"])
+    }
+
+    /// With only one route in color, it's a single strand: no pill.
+    func testOneRouteInColorIsNotARibbon() throws {
+        let a = route("A", [c(0, 0), c(0, 400)]), b = route("B", [c(0, 0), c(0, 400)])
+        let lanes = RouteLanes(routes: [("A", a.coordinates), ("B", b.coordinates)], laneWidth: 6)
+        let stop = ShuttleStop(id: "s", name: "Shared", coordinate: c(8, 200), routeIds: ["A", "B"])
+        let placed = try XCTUnwrap(placement(stops: [stop], geometries: try geometries([a, b]), lanes: lanes,
+                                                 laneRouteIds: ["A", "B"]).place("s", inColor: { $0 == "B" }))
+        XCTAssertEqual(placed.spanMeters, 0, accuracy: 0.01)
+        XCTAssertEqual(placed.routeIds, ["B"])
     }
 
     /// A route that only passes a block away doesn't drag the stop onto its street.
     func testARouteOnAnotherStreetDoesNotMoveTheStop() throws {
         let a = route("A", [c(0, 0), c(0, 400)]), far = route("B", [c(80, 0), c(80, 400)])
         let stop = ShuttleStop(id: "s", name: "Curb", coordinate: c(5, 200), routeIds: ["B", "A"])
-        let placed = StopPlacement(stops: [stop], geometries: try geometries([a, far]), lanes: nil, laneRouteIds: [])
-        let at = p(try XCTUnwrap(placed.coordinate(of: "s", inColor: { _ in true })))
+        let placed = placement(stops: [stop], geometries: try geometries([a, far]), lanes: nil, laneRouteIds: [])
+        let at = p(try XCTUnwrap(placed.place("s", inColor: { _ in true })?.coordinate))
         XCTAssertEqual(at.x, 0, accuracy: 0.5)
     }
 }

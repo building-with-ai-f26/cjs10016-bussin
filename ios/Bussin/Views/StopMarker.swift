@@ -1,40 +1,49 @@
 import SwiftUI
 
-/// A stop on the map, like a transit map's: a white dot ringed in the color of the route it
-/// serves. A stop on several routes gets a ring split into their colors, in letter order. Chris
-/// picked this on Dec 7 over a pill laid across the ribbon and over quiet white beads.
+/// A stop on the map. On one route: a white dot ringed in that route's color. Where routes
+/// share a street: one white pill laid across all their strands, like the Transit app, so a
+/// ribbon of five routes reads as one stop. Chris picked this mix on Dec 7, after trying dots,
+/// pills, and quiet beads on their own.
 struct StopMarker: View {
-    /// One color per route the stop serves; gray for a route drawn in gray.
-    let colors: [Color]
-    /// The dot's width: it grows as you zoom in.
+    /// The ring's color, for a dot.
+    let color: Color
+    /// The dot's width, or the pill's thickness: it grows as you zoom in.
     let size: CGFloat
+    /// The pill's length across the ribbon, in points. Nil for a dot.
+    var pillLength: CGFloat?
+    /// Which way the pill lies on screen, degrees clockwise.
+    var angle: Double = 0
 
     var body: some View {
-        let ring: CGFloat = size >= 14 ? 3 : size >= 10 ? 2.5 : 2
-        let n = max(1, colors.count)
-        ZStack {
-            Circle().fill(.white)
-            ForEach(0..<n, id: \.self) { i in
+        Group {
+            if let pillLength {
+                Capsule()
+                    .fill(.white)
+                    .stroke(Color(white: 0.18), lineWidth: outline)
+                    .frame(width: max(pillLength, size), height: size)
+                    .rotationEffect(.degrees(angle))
+            } else {
                 Circle()
-                    .inset(by: ring / 2)
-                    .trim(from: CGFloat(i) / CGFloat(n), to: CGFloat(i + 1) / CGFloat(n))
-                    .stroke(colors.indices.contains(i) ? colors[i] : Color(.systemGray), lineWidth: ring)
-                    .rotationEffect(.degrees(-90))      // the first color starts at the top
+                    .fill(.white)
+                    .stroke(color, lineWidth: ring)
+                    .frame(width: size, height: size)
             }
         }
-        .frame(width: size, height: size)
         .shadow(color: .black.opacity(0.3), radius: 1, y: 0.5)
         .frame(width: 32, height: 32)       // tap target
-        .contentShape(Circle())
+        .contentShape(Rectangle())
         .animation(.spring(duration: 0.3), value: size)
     }
+
+    private var ring: CGFloat { size >= 14 ? 3 : size >= 10 ? 2.5 : 2 }
+    private var outline: CGFloat { size >= 14 ? 2 : 1.5 }
 }
 
 #Preview {
-    HStack(spacing: 0) {
-        StopMarker(colors: [.pink], size: 10)
-        StopMarker(colors: [.pink, .orange, .green], size: 14)
-        StopMarker(colors: [.pink, .orange, .green, .blue, .cyan], size: 20)
+    HStack(spacing: 8) {
+        StopMarker(color: .pink, size: 11)
+        StopMarker(color: .orange, size: 17)
+        StopMarker(color: .gray, size: 14, pillLength: 34, angle: 30)
     }
     .padding()
     .background(.gray)

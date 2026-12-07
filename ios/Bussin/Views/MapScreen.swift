@@ -28,6 +28,9 @@ struct MapScreen: View {
     @State private var cameraClock = CameraClock()
     /// Each stop placed on its line, in its lanes. Rebuilt with the lanes.
     @State private var stopPlacement: StopPlacement?
+    /// Where each stop is drawn right now, and whether it's a pill. Redone when the lanes are
+    /// rebuilt or routes change color.
+    @State private var placedStops: [String: StopPlacement.Placed] = [:]
 
     /// Where every shuttle route runs: the Manhattan stretch of all seven, from the Village and
     /// Tribeca up the East Side to Langone. Route A's tail to MetroTech in Brooklyn is left out on
@@ -73,7 +76,7 @@ struct MapScreen: View {
             }
 
             ForEach(store.stops) { stop in
-                Annotation(stop.name, coordinate: stopCoordinate(stop)) {
+                Annotation(stop.name, coordinate: stopCoordinate(stop), anchor: .center) {
                     Button { path = [.stop(stop.id)] } label: {
                         stopMarker(stop, big: focus == .stop(stop.id))
                     }
@@ -122,6 +125,7 @@ struct MapScreen: View {
             zoomStep = Self.zoomStep(at: context.region.center, proxy: proxy) ?? zoomStep
         }
         .onChange(of: laneKey, initial: true) { rebuildLanes() }
+        .onChange(of: stopKey) { placeStops() }
         .onChange(of: (store.trackedBuses + demoBuses).map { "\($0.id):\($0.distanceAlong)" }, initial: true) {
             glides.update(store.trackedBuses + demoBuses, geometries: store.geometries)
         }
@@ -384,15 +388,16 @@ struct MapScreen: View {
     private var laneKey: String { "\(zoomStep)|" + laneRoutes.map(\.id).joined(separator: ",") }
 
     private func rebuildLanes() {
-        defer {
-            stopPlacement = StopPlacement(stops: store.stops, geometries: store.geometries, lanes: lanes,
-                                          laneRouteIds: Set(laneRoutes.map(\.id)))
-        }
-        if let cached = laneCache[laneKey] { lanes = cached; return }
         let laneWidth = Double(strandPoints) * pow(1.25, Double(zoomStep))
-        let built = RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: laneWidth)
+        let built = laneCache[laneKey] ?? RouteLanes(routes: laneRoutes.map { ($0.id, $0.coordinates) }, laneWidth: laneWidth)
         laneCache[laneKey] = built
         lanes = built
+        let placement = StopPlacement(
+            stops: store.stops, geometries: store.geometries,
+            lines: Dictionary(uniqueKeysWithValues: store.routes.map { ($0.id, built.lines[$0.id] ?? $0.coordinates) }),
+            laneWidth: laneWidth)
+        stopPlacement = placement
+        placeStops(placement)
     }
 
     /// Gray for a route you're not looking at (another one is open) or with no bus out, like the MTA
@@ -426,20 +431,36 @@ struct MapScreen: View {
         return mpp < 1 ? 17 : mpp < 2 ? 14 : mpp < 4 ? 11 : 8
     }
 
-    /// The open stop, or where you'd get on and off, is bigger. A trip stop is ringed in the
-    /// color of the route you'd ride.
+    /// A stop on one route in color is a dot ringed in that color; one where several routes in color
+    /// run side by side is a pill across their strands. The open stop, and where you'd get on and
+    /// off, are bigger. A trip stop is a dot in the color of the route you'd ride.
     private func stopMarker(_ stop: ShuttleStop, big: Bool) -> StopMarker {
-        if tripStopIds.contains(stop.id) { return StopMarker(colors: [rideColor], size: stopSize + 8) }
-        let ids = store.routes.map(\.id).filter { stop.routeIds.contains($0) }      // letter order
-        let colors = ids.map { id in
-            isGray(id) ? Color(.systemGray) : Color(hex: store.route(for: id)?.colorHex ?? "#8E8E93")
+        let size = big || tripStopIds.contains(stop.id) ? stopSize + 8 : stopSize
+        if tripStopIds.contains(stop.id) { return StopMarker(color: rideColor, size: size) }
+        let placed = placedStops[stop.id]
+        let ids = placed?.routeIds ?? []
+        if ids.count >= 2, let placed {
+            return StopMarker(color: .white, size: size,
+                              pillLength: CGFloat(placed.spanMeters / metersPerPoint) + size,
+                              angle: placed.bearing - mapHeading)
         }
-        return StopMarker(colors: colors, size: big ? stopSize + 8 : stopSize)
+        let color = ids.first.flatMap { store.route(for: $0)?.colorHex }.map { Color(hex: $0) } ?? Color(.systemGray)
+        return StopMarker(color: color, size: size)
     }
 
-    /// Where a stop is drawn: on its line, centered on the strands in color that pass it.
+    /// Where a stop is drawn: on its line, centered across the strands in color that pass it.
     private func stopCoordinate(_ stop: ShuttleStop) -> CLLocationCoordinate2D {
-        stopPlacement?.coordinate(of: stop.id, inColor: { !isGray($0) }) ?? stop.coordinate
+        placedStops[stop.id]?.coordinate ?? stop.coordinate
+    }
+
+    /// The routes in color, at this zoom: when they change, the stops are placed again.
+    private var stopKey: String { laneKey + "|" + store.routes.filter { !isGray($0.id) }.map(\.id).joined(separator: ",") }
+
+    private func placeStops(_ placement: StopPlacement? = nil) {
+        guard let stopPlacement = placement ?? stopPlacement else { return }
+        var out: [String: StopPlacement.Placed] = [:]
+        for stop in store.stops { out[stop.id] = stopPlacement.place(stop.id, inColor: { !isGray($0) }) }
+        placedStops = out
     }
 
     // MARK: - Buses on their line
