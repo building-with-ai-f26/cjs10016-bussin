@@ -14,8 +14,12 @@ import simd
 ///    so a crossing or a clipped corner stays a single line.
 /// 3. The routes sharing a spot take lanes in letter order. Left and right come from the way the line
 ///    was laid down, which turns with the street, so every route agrees on the sides and strands don't
-///    swap at corners.
-/// 4. Shifts are averaged over about 30 m, so ribbons widen smoothly and bends come out rounded.
+///    swap at corners. A lane is kept as a distance, "this far left of the way I'm going", not as an
+///    arrow, because averaging arrows that point two ways at a corner squeezed the strands together.
+/// 4. The shared path is rounded, and each strand is set its lane's distance off the rounded path, so
+///    strands stay one lane apart all the way through a bend. Lane distances are eased over about
+///    30 m, so ribbons widen smoothly. A strand that would still fold over itself on the inside of a
+///    sharp turn is cut where it crosses.
 struct RouteLanes {
     static let step = 10.0              // meters between samples along a route
     static let snapWithin = 15.0        // a line this close, running alongside, is the same street
@@ -24,10 +28,12 @@ struct RouteLanes {
     static let fillGap = 2              // samples (20 m): a gap this short inside a shared run is filled
                                         // (also covers a sample that landed on the next piece over)
     static let ownRecent = 8            // samples (80 m): a route can't snap onto line it just laid
-    static let easeSamples = 3          // shifts are averaged over ±3 samples (±30 m)
+    static let easeSamples = 3          // lane distances are averaged over ±3 samples (±30 m), twice
+    static let roundPerSample = 10.0    // the path is rounded over ±1 sample (twice) per 10 m of the widest
+                                        // ribbon's half-width, so its inside strand has room to turn
+    static let foldWithin = 12          // samples: a strand crossing itself this soon is cut at the crossing
 
-    /// Each route's line, on the shared path and moved into its lane. Routes that share nothing
-    /// come back unchanged.
+    /// Each route's line, on the rounded shared path and moved into its lane, a point every 10 m.
     let lines: [String: [CLLocationCoordinate2D]]
     /// Per route, the samples and their sideways shift, so other lines on the route can follow the lanes.
     private let samples: [String: [(point: SIMD2<Double>, shift: SIMD2<Double>)]]
@@ -46,21 +52,21 @@ struct RouteLanes {
 
         // 1. Walk every route, snapping onto line already laid down, or laying down new line.
         var corridor = Corridor()
-        var walks: [String: [(p: SIMD2<Double>, seg: Int, snapped: Double)]] = [:]
+        var walks: [String: [(p: SIMD2<Double>, seg: Int)]] = [:]
         var lengths: [String: Double] = [:]
         for r in routes {
-            var walk: [(p: SIMD2<Double>, seg: Int, snapped: Double)] = []
+            var walk: [(p: SIMD2<Double>, seg: Int)] = []
             let pts = r.coordinates.map(plane.point)
             lengths[r.id] = zip(pts, pts.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
             for (i, s) in Self.resample(pts).enumerated() {
                 if let hit = corridor.snap(s.p, dir: s.dir, within: Self.snapWithin, cosParallel: cosParallel,
                                            route: r.id, walkIndex: i) {
-                    walk.append((hit.point, hit.segment, simd_distance(hit.point, s.p)))
+                    walk.append((hit.point, hit.segment))
                 } else if let prev = walk.last, simd_distance(prev.p, s.p) > 0.01 {
                     let id = corridor.add(route: r.id, walkIndex: i, from: prev.p, to: s.p)
-                    walk.append((s.p, id, 0))
+                    walk.append((s.p, id))
                 } else {
-                    walk.append((s.p, walk.last?.seg ?? -1, 0))
+                    walk.append((s.p, walk.last?.seg ?? -1))
                 }
             }
             // The first sample has no line behind it yet: it takes the line ahead.
@@ -74,13 +80,10 @@ struct RouteLanes {
         var onSegment: [Int: Set<String>] = [:]
         for (id, walk) in walks { for w in walk where w.seg >= 0 { onSegment[w.seg, default: []].insert(id) } }
 
-        // 2–4. Lanes, sides, and easing, per route.
-        var samples: [String: [(point: SIMD2<Double>, shift: SIMD2<Double>)]] = [:]
-        var out: [String: [CLLocationCoordinate2D]] = [:]
+        // 2–3. Each sample's lane, as a distance left of the way this route is heading.
+        var offsets: [String: [Double]] = [:]
         for r in routes {
-            guard let walk = walks[r.id], walk.count >= 2, walk.allSatisfy({ $0.seg >= 0 }) else {
-                out[r.id] = r.coordinates; continue
-            }
+            guard let walk = walks[r.id], walk.count >= 2, walk.allSatisfy({ $0.seg >= 0 }) else { continue }
             // Who shares each sample with this route, kept only where they share 60 m or more.
             var with: [String: [Bool]] = [:]
             for (i, w) in walk.enumerated() {
@@ -90,20 +93,43 @@ struct RouteLanes {
             }
             for q in with.keys { with[q] = Self.debounce(with[q]!) }
 
-            var raw: [SIMD2<Double>] = []
+            var raw: [Double] = [], side = 1.0
             for (i, w) in walk.enumerated() {
                 let sharing = [r.id] + with.compactMap { $0.value[i] ? $0.key : nil }
                 let ordered = sharing.sorted { order[$0, default: .max] < order[$1, default: .max] }
                 let slot = Double(ordered.firstIndex(of: r.id) ?? 0)
-                let offset = (slot - Double(ordered.count - 1) / 2) * laneWidth
-                let dir = corridor.segments[w.seg].dir
-                raw.append(SIMD2(-dir.y, dir.x) * offset)       // left of the way the line was laid
+                let offset = (slot - Double(ordered.count - 1) / 2) * laneWidth    // left of the way the line was laid
+                // Turn that into left of the way this route is going: the same, or flipped if it runs
+                // the other way. Around a corner the two can be near square, so keep the last clear answer.
+                let heading = walk[min(i + 1, walk.count - 1)].p - walk[max(i - 1, 0)].p
+                let along = simd_length(heading) > 0 ? simd_dot(simd_normalize(heading), corridor.segments[w.seg].dir) : 0
+                if abs(along) > 0.5 { side = along > 0 ? 1 : -1 }
+                raw.append(offset * side)
             }
-            let shifts = Self.ease(raw)
-            let moved = zip(walk, shifts).map { (point: $0.p, shift: $1) }
-            samples[r.id] = moved
-            let untouched = shifts.allSatisfy { $0 == .zero } && walk.allSatisfy { $0.snapped < 0.01 }
-            out[r.id] = untouched ? r.coordinates : moved.map { plane.coordinate($0.point + $0.shift) }
+            offsets[r.id] = raw
+        }
+
+        // 4. Round the shared path, then set each strand its lane's distance off it. Every route on a
+        // street rounds the same path the same way, so strands stay evenly apart through a bend. The
+        // rounding grows with the widest ribbon, so even its inside strand has room to turn.
+        let widest = offsets.values.flatMap { $0 }.map(abs).max() ?? 0
+        let round = max(1, Int((widest / Self.roundPerSample).rounded(.up)))
+        var samples: [String: [(point: SIMD2<Double>, shift: SIMD2<Double>)]] = [:]
+        var out: [String: [CLLocationCoordinate2D]] = [:]
+        for r in routes {
+            guard let walk = walks[r.id], let raw = offsets[r.id] else { out[r.id] = r.coordinates; continue }
+            let path = Self.smooth(walk.map(\.p), half: round)
+            let lane = Self.smooth(raw, half: Self.easeSamples)
+            var strand: [SIMD2<Double>] = [], shift = SIMD2<Double>.zero
+            for i in path.indices {
+                let t = path[min(i + 1, path.count - 1)] - path[max(i - 1, 0)]
+                // Where a route turns back on itself the path has no direction for a moment: keep the shift.
+                if simd_length(t) > Self.step / 2 { shift = SIMD2(-t.y, t.x) / simd_length(t) * lane[i] }
+                strand.append(path[i] + shift)
+            }
+            Self.unfold(&strand, within: max(Self.foldWithin, 3 * round))
+            samples[r.id] = zip(path, strand).map { (point: $0, shift: $1 - $0) }
+            out[r.id] = strand.map(plane.coordinate)
         }
         self.samples = samples
         self.lengths = lengths
@@ -177,13 +203,51 @@ struct RouteLanes {
         return s
     }
 
-    /// A moving average over ±`easeSamples`, so a shift ramps in over ~30 m and corners round off.
-    static func ease(_ raw: [SIMD2<Double>]) -> [SIMD2<Double>] {
-        guard raw.contains(where: { $0 != .zero }) else { return raw }
-        return raw.indices.map { i in
-            let lo = max(0, i - easeSamples), hi = min(raw.count - 1, i + easeSamples)
-            return raw[lo...hi].reduce(.zero, +) / Double(hi - lo + 1)
+    /// A moving average over ±`half` samples, run twice so curves come out without kinks. The
+    /// window shrinks near the ends, so a line keeps its end points.
+    static func smooth(_ v: [SIMD2<Double>], half: Int) -> [SIMD2<Double>] {
+        guard v.count > 2, half > 0 else { return v }
+        var a = v
+        for _ in 0..<2 {
+            var sums = [SIMD2<Double>](repeating: .zero, count: a.count + 1)   // running totals: any window in one step
+            for i in a.indices { sums[i + 1] = sums[i] + a[i] }
+            a = a.indices.map { i in
+                let h = min(half, i, a.count - 1 - i)
+                return (sums[i + h + 1] - sums[i - h]) / Double(2 * h + 1)
+            }
         }
+        return a
+    }
+
+    static func smooth(_ v: [Double], half: Int) -> [Double] {
+        smooth(v.map { SIMD2($0, 0) }, half: half).map(\.x)
+    }
+
+    /// On the inside of a turn sharper than its lane can follow, a strand loops back over itself.
+    /// Cut the loop at the crossing, keeping one sample per 10 m so bus markers stay in step.
+    static func unfold(_ pts: inout [SIMD2<Double>], within: Int = foldWithin) {
+        var i = 0
+        while i + 3 < pts.count {
+            var cut = false
+            for j in (i + 2)..<min(pts.count - 1, i + within) {
+                if let x = crossing(pts[i], pts[i + 1], pts[j], pts[j + 1]) {
+                    for k in (i + 1)...j { pts[k] = x }
+                    i = j; cut = true; break
+                }
+            }
+            if !cut { i += 1 }
+        }
+    }
+
+    /// Where segment ab crosses segment cd, if it does.
+    static func crossing(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>, _ d: SIMD2<Double>) -> SIMD2<Double>? {
+        let r = b - a, s = d - c
+        let den = r.x * s.y - r.y * s.x
+        guard abs(den) > 1e-9 else { return nil }
+        let q = c - a
+        let t = (q.x * s.y - q.y * s.x) / den, u = (q.x * r.y - q.y * r.x) / den
+        guard t > 0, t < 1, u > 0, u < 1 else { return nil }
+        return a + r * t
     }
 
     /// A flat local map in meters, good across a few kilometers.
