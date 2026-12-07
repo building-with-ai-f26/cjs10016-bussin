@@ -19,8 +19,10 @@ enum RowMetrics {
     static let minHeight: CGFloat = 44
     static let sectionGap: CGFloat = 12     // List adds its own header padding on top of this
     /// Height of the strip at the top of Home that you grab to resize the panel. It doesn't
-    /// scroll, so a drag anywhere in it moves the panel. 44 pt is Apple's minimum touch target.
-    static let grabStrip: CGFloat = 44
+    /// scroll, so a drag anywhere in it moves the panel. 22 pt puts the search row about 20 pt
+    /// under the panel's top edge, the same as its side margins, like Apple Maps. (It was 44,
+    /// which left a band of empty space under the handle.)
+    static let grabStrip: CGFloat = 22
     /// Left edge shared by every row label; text-only rows indent to it.
     static var labelIndent: CGFloat { iconColumn + iconGap }
 }
