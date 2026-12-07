@@ -261,7 +261,15 @@ struct MapScreen: View {
 
     /// Test shortcut, like the prototype's ?view= links:
     /// `xcrun simctl launch booted com.schwaigs.bussin -place route:74769` (or stop:6545, bus:first).
+    /// `-mapAt 40.7290,-73.9915,0.005` opens the map at a spot (latitude, longitude, span in degrees),
+    /// so screenshots before and after a map change line up.
     private func openDebugLaunchPlace() async {
+        if let at = UserDefaults.standard.string(forKey: "mapAt")?.split(separator: ",").compactMap({ Double($0) }),
+           at.count == 3 {
+            try? await Task.sleep(for: .seconds(2))
+            camera = .region(MKCoordinateRegion(center: .init(latitude: at[0], longitude: at[1]),
+                                                span: .init(latitudeDelta: at[2], longitudeDelta: at[2])))
+        }
         guard let raw = UserDefaults.standard.string(forKey: "place") else { return }
         try? await Task.sleep(for: .seconds(4))   // let the catalog and first bus poll land
         if raw == "search" { path = [.search]; return }
@@ -365,9 +373,10 @@ struct MapScreen: View {
         return Int((log(metersPerPoint) / log(1.25)).rounded())
     }
 
-    /// How wide each strand of a ribbon is: 3 points close in, 2 when the whole network is on screen,
-    /// like the MTA map. Lanes are exactly this wide, so strands touch with no gap.
-    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 3 : 2 }
+    /// How wide each strand of a ribbon is: 4 points close in, 3 when the whole network is on screen.
+    /// (The MTA map's 3 and 2 read too thin on Bussin's dark map, Dec 7.) Lanes are exactly this wide,
+    /// so strands touch with no gap.
+    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 4 : 3 }
 
     /// The routes that get lanes: every route drawn in color, in letter order. Gray ones are drawn
     /// thin underneath on their own lines, so they don't push the others aside.
