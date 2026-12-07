@@ -7,8 +7,11 @@ struct BussinApp: App {
     init() { Analytics.start() }
     var body: some Scene {
         WindowGroup {
+            // Light or dark is set on the window, not with preferredColorScheme, so the
+            // always-open panel follows the switch along with the map (see Appearance).
             MapScreen()
-                .preferredColorScheme(appearance.colorScheme)
+                .onAppear { appearance.applyToWindows() }
+                .onChange(of: appearance) { appearance.applyToWindows() }
         }
     }
 }
