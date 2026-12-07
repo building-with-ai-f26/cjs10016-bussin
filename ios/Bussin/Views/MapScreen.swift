@@ -373,9 +373,10 @@ struct MapScreen: View {
         return Int((log(metersPerPoint) / log(1.25)).rounded())
     }
 
-    /// How wide each strand of a ribbon is: 3 points close in, 2 when the whole network is on screen,
-    /// like the MTA map. Lanes are exactly this wide, so strands touch with no gap.
-    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 3 : 2 }
+    /// How wide each strand of a ribbon is: 4 points close in, 3 when the whole network is on screen.
+    /// (The MTA map's 3 and 2 read too thin on Bussin's dark map, Dec 7.) Lanes are exactly this wide,
+    /// so strands touch with no gap.
+    private var strandPoints: CGFloat { pow(1.25, Double(zoomStep)) < 4 ? 4 : 3 }
 
     /// The routes that get lanes: every route drawn in color, in letter order. Gray ones are drawn
     /// thin underneath on their own lines, so they don't push the others aside.
