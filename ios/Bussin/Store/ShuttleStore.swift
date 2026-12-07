@@ -114,6 +114,67 @@ final class ShuttleStore {
             || DaySchedule.startOfDay(loaded) != DaySchedule.startOfDay(.now)
     }
 
+    // MARK: - Planning ahead ("arrive by" tomorrow morning)
+
+    /// The timetables that matter for arriving by `date`: that day's, and the day before's for a
+    /// trip after midnight. Never days already over.
+    func timetableDays(for date: Date) -> [Date] {
+        let day = DaySchedule.startOfDay(date), today = DaySchedule.startOfDay(.now)
+        let before = DaySchedule.calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        return [before, day].filter { $0 >= today }
+    }
+
+    /// One route's timetable on a day, from the week's cache or, for today, the live one.
+    private func timetable(_ routeId: String, _ day: Date) -> DaySchedule? {
+        self.day(routeId, day) ?? (day == DaySchedule.startOfDay(.now) ? schedule(for: routeId) : nil)
+    }
+
+    /// Whether every route's timetable for arriving by `date` is here.
+    func hasTimetable(for date: Date) -> Bool {
+        timetableDays(for: date).allSatisfy { d in routes.allSatisfy { timetable($0.id, d) != nil } }
+    }
+
+    /// Loads what `hasTimetable(for:)` needs, all routes at once.
+    func loadTimetable(for date: Date) async {
+        let missing = timetableDays(for: date).flatMap { d in
+            routes.filter { timetable($0.id, d) == nil }.map { ($0.id, d) }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for (routeId, day) in missing { group.addTask { await self.loadDay(routeId, day) } }
+        }
+    }
+
+    /// The trip planner for "arrive by" `date`: live buses within the hour, the timetable past that.
+    func planner(arrivingBy date: Date) -> TripPlanner {
+        var p = planner
+        let days = timetableDays(for: date).flatMap { d in routes.compactMap { timetable($0.id, d) } }
+        p.timetable = TimetableTrips(geometries: geometries, stops: stopsById,
+                                     schedules: TimetableTrips.departures(days), stopTimes: stopTimes, now: .now)
+        return p
+    }
+
+    // MARK: - Learned stop times (from bussin-data)
+
+    /// How long trips really take to reach each stop, once the collector has learned it.
+    /// Kept on the phone and refreshed once a day; nil until the first download works.
+    private(set) var stopTimes: StopTimes? = ShuttleStore.loadSavedStopTimes()
+    private var stopTimesLoaded: Date?
+    private static let savedStopTimesKey = "stopTimes"
+
+    func refreshStopTimes(now: Date = .now) async {
+        if let loaded = stopTimesLoaded, now.timeIntervalSince(loaded) < 86_400 { return }
+        stopTimesLoaded = now
+        guard let (data, response) = try? await URLSession.shared.data(from: StopTimes.url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let parsed = StopTimes.parse(data) else { return }
+        stopTimes = parsed
+        UserDefaults.standard.set(data, forKey: Self.savedStopTimesKey)
+    }
+
+    private static func loadSavedStopTimes() -> StopTimes? {
+        UserDefaults.standard.data(forKey: savedStopTimesKey).flatMap(StopTimes.parse)
+    }
+
     // MARK: - A week of timetables (the Schedule screen)
 
     /// Days loaded for the Schedule screen, keyed by route and date. Kept on the phone so the
@@ -193,6 +254,7 @@ final class ShuttleStore {
                 Task {
                     await refreshSchedules()
                     loadingSchedules = false
+                    await refreshStopTimes()
                 }
             }
             await pollOnce()
