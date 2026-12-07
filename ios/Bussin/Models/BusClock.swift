@@ -17,6 +17,9 @@ struct BusClock {
 
     let geometries: [String: RouteGeometry]
     let schedules: [String: DaySchedule]
+    /// "Now", counted in whole seconds. The trip screen works its times out on every redraw; if a
+    /// waiting bus's countdown moved by milliseconds each time, the screen would see new times,
+    /// save them, redraw, and never stop (the freeze of Dec 7). Within a second, nothing moves.
     let now: Date
     /// Per bus: the seconds from now it leaves its first stop, one entry per time round, in order.
     private var leaves: [Int: [Double]] = [:]
@@ -26,11 +29,11 @@ struct BusClock {
     init(geometries: [String: RouteGeometry], buses: [TrackedBus], schedules: [String: DaySchedule], now: Date) {
         self.geometries = geometries
         self.schedules = schedules
-        self.now = now
+        self.now = now.wholeSecond
         for (routeId, rbuses) in Dictionary(grouping: buses, by: { $0.bus.routeId }) {
             guard let g = geometries[routeId], g.isLoop, g.length > 0,
                   let deps = schedules[routeId]?.departures, !deps.isEmpty else { continue }
-            plan(rbuses, on: g, departures: deps.map { $0.timeIntervalSince(now) })
+            plan(rbuses, on: g, departures: deps.map { $0.timeIntervalSince(self.now) })
         }
     }
 
@@ -97,4 +100,9 @@ struct BusClock {
             if back < Self.horizon { arrivals.append((back, bus)) }
         }
     }
+}
+
+extension Date {
+    /// This moment with the fraction of a second dropped: 1:14:05.7 becomes 1:14:05.
+    var wholeSecond: Date { Date(timeIntervalSinceReferenceDate: timeIntervalSinceReferenceDate.rounded(.down)) }
 }

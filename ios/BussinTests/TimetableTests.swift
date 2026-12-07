@@ -99,6 +99,16 @@ final class TimetableTests: XCTestCase {
         XCTAssertEqual(downTheRoad, 16 * 60 + 1500 / 5, accuracy: 1, "then drives there: 1:35, not 1:19")
     }
 
+    /// The trip screen works its times out on every redraw. If a waiting bus's countdown moved by a
+    /// few milliseconds each time, the screen would see "new" times, save them, redraw, and loop
+    /// forever: the app froze on Dec 7. Within one second, the answer must be the same.
+    func testAWaitingBusGivesTheSameTimeAllSecondLong() throws {
+        let waiting = bus(1, at: 10)
+        let early = try clock([waiting], at: dec2(13, 14).addingTimeInterval(0.2))
+        let late = try clock([waiting], at: dec2(13, 14).addingTimeInterval(0.7))
+        XCTAssertEqual(early.seconds(waiting, ahead: 1490), late.seconds(waiting, ahead: 1490))
+    }
+
     func testALateBusLeavesRightAway() throws {
         let late = bus(1, at: 10)
         let c = try clock([late], at: dec2(13, 38))

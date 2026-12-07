@@ -25,7 +25,17 @@ struct TimetableTrips {
     /// (a trip after midnight is on the earlier day's timetable).
     let schedules: [String: [Date]]
     var stopTimes: StopTimes? = nil
+    /// Counted in whole seconds, like `BusClock`, so redraws within a second plan the same trip.
     let now: Date
+
+    init(geometries: [String: RouteGeometry], stops: [String: ShuttleStop], schedules: [String: [Date]],
+         stopTimes: StopTimes? = nil, now: Date) {
+        self.geometries = geometries
+        self.stops = stops
+        self.schedules = schedules
+        self.stopTimes = stopTimes
+        self.now = now.wholeSecond
+    }
 
     /// Routes with at least one trip still to come.
     var servingRouteIds: [String] {

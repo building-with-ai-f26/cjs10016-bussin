@@ -70,6 +70,19 @@ final class TimetableTripsTests: XCTestCase {
         XCTAssertEqual(later.departure, at(3, 9, 0))
     }
 
+    /// Planned twice within one second (two redraws of the trip screen), the answer must be identical,
+    /// or the screen keeps redrawing itself: the app froze on Dec 7 picking tomorrow.
+    func testTheSameTripAllSecondLong() throws {
+        let deadline = at(3, 9, 0)
+        let a = trips(tomorrowMorning, now: at(2, 22, 0).addingTimeInterval(0.2))
+        let b = trips(tomorrowMorning, now: at(2, 22, 0).addingTimeInterval(0.7))
+        let first = try XCTUnwrap(a.option(routeId: "F", from: corners[0], to: corners[2],
+                                           deadline: deadline.timeIntervalSince(at(2, 22, 0).addingTimeInterval(0.2))))
+        let second = try XCTUnwrap(b.option(routeId: "F", from: corners[0], to: corners[2],
+                                            deadline: deadline.timeIntervalSince(at(2, 22, 0).addingTimeInterval(0.7))))
+        XCTAssertEqual(first, second)
+    }
+
     func testTooEarlyForAnyTripMeansNoShuttle() {
         let t = trips(tomorrowMorning, now: at(2, 22, 0))
         XCTAssertNil(t.option(routeId: "F", from: corners[0], to: corners[2], deadline: at(3, 8, 5).timeIntervalSince(t.now)),
