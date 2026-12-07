@@ -8,8 +8,18 @@ import Observation
 final class LocationAccess: NSObject, CLLocationManagerDelegate {
     let manager = CLLocationManager()
     private(set) var status: CLAuthorizationStatus
-    /// Which way the phone is facing, in degrees from north. Only read during a Go trip.
-    private(set) var heading: Double?
+    /// Which way the phone is facing, for the cone on the blue dot. Nil while the compass is off
+    /// or too unsure to trust. The compass runs only while Bussin is on screen.
+    private(set) var facing: Facing?
+    /// Where you are, for placing that cone. Only moves after 1 m, so GPS jitter doesn't redraw the map.
+    private(set) var here: CLLocationCoordinate2D?
+
+    struct Facing: Equatable {
+        /// Degrees clockwise from north. Keeps counting past 360 so the cone turns the short way.
+        var degrees: Double
+        /// How wide to draw the cone, in degrees; wider when the compass is less sure.
+        var spread: Double
+    }
 
     override init() {
         status = manager.authorizationStatus
@@ -29,22 +39,35 @@ final class LocationAccess: NSObject, CLLocationManagerDelegate {
     func start() {
         wanted = true
         manager.requestWhenInUseAuthorization()
-        if onScreen { manager.startUpdatingLocation() }
+        if onScreen { startOnScreen() }
+    }
+
+    /// Location and the compass, while Bussin is on screen. The compass reports only after a
+    /// 2° turn, which keeps it cheap. It needs no permission beyond location's.
+    private func startOnScreen() {
+        manager.startUpdatingLocation()
+        manager.headingFilter = 2
+        manager.startUpdatingHeading()
+        #if DEBUG
+        startFakeHeading()
+        #endif
     }
 
     /// Bussin left the screen (home screen, another app, or the phone locked). Without a Go trip,
     /// location stops right away, so iOS never shows Bussin using it in the background.
     func appLeftScreen() {
         onScreen = false
+        // Nobody sees the cone with the screen off, so the compass stops even during Go.
+        manager.stopUpdatingHeading()
+        facing = nil
         guard tripSession == nil else { return }
         manager.stopUpdatingLocation()
-        manager.stopUpdatingHeading()
     }
 
-    /// Bussin is back on screen: pick location up again if Home had it on.
+    /// Bussin is back on screen: pick location and the compass up again if Home had them on.
     func appCameBack() {
         onScreen = true
-        if wanted { manager.startUpdatingLocation() }
+        if wanted { startOnScreen() }
     }
 
     /// Go: keep following the rider with the screen off, for this trip only. iOS shows a small
@@ -58,8 +81,6 @@ final class LocationAccess: NSObject, CLLocationManagerDelegate {
         manager.showsBackgroundLocationIndicator = true
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.startUpdatingLocation()
-        manager.headingFilter = 5
-        manager.startUpdatingHeading()
     }
 
     /// Safe to call more than once. If the trip ends while Bussin is off screen (you arrived with the
@@ -69,20 +90,59 @@ final class LocationAccess: NSObject, CLLocationManagerDelegate {
         tripSession = nil
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
-        manager.stopUpdatingHeading()
-        heading = nil
         if !onScreen { manager.stopUpdatingLocation() }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
-        // No reading when the compass needs calibrating; true north when iOS knows it.
-        let h: Double? = newHeading.headingAccuracy < 0 ? nil
-            : (newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading)
-        Task { @MainActor in self.heading = h }
+        let reading = FacingCone.reading(trueHeading: newHeading.trueHeading, magneticHeading: newHeading.magneticHeading)
+        let accuracy = newHeading.headingAccuracy
+        Task { @MainActor in self.compassSaid(reading, accuracy: accuracy) }
+    }
+
+    /// One compass reading. Hides the cone when the compass is too unsure (or the screen is off),
+    /// and only touches `facing` when the drawing would change, so the cone isn't redrawn for nothing.
+    private func compassSaid(_ reading: Double, accuracy: Double) {
+        guard onScreen, let spread = FacingCone.spread(accuracy: accuracy) else {
+            if facing != nil { facing = nil }
+            return
+        }
+        let new = Facing(degrees: FacingCone.next(shown: facing?.degrees, reading: reading), spread: spread)
+        if new != facing { facing = new }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let last = locations.last else { return }
+        Task { @MainActor in self.moved(to: last) }
+    }
+
+    private func moved(to new: CLLocation) {
+        if let here, CLLocation(latitude: here.latitude, longitude: here.longitude).distance(from: new) < 1 { return }
+        here = new.coordinate
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let new = manager.authorizationStatus
         Task { @MainActor in self.status = new }
     }
+
+    #if DEBUG
+    /// The simulator has no compass. `-fakeHeading 90` holds a pretend one at 90°; `-fakeHeading spin`
+    /// turns it slowly with some wobble. `-fakeHeadingAccuracy 35` makes it less sure (default 10).
+    private var faking = false
+
+    private func startFakeHeading() {
+        guard !faking, let mode = UserDefaults.standard.string(forKey: "fakeHeading") else { return }
+        let accuracy = Double(UserDefaults.standard.string(forKey: "fakeHeadingAccuracy") ?? "") ?? 10
+        faking = true
+        Task {
+            var angle = Double(mode) ?? 0
+            while onScreen {
+                if mode == "spin" { angle += 12 + Double.random(in: -4...4) }
+                compassSaid(angle.truncatingRemainder(dividingBy: 360), accuracy: accuracy)
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            faking = false
+        }
+    }
+    #endif
 }
