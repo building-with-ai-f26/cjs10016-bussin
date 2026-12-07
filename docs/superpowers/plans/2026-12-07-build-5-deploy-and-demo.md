@@ -11,7 +11,7 @@ Bussin is an iPhone app, so a few of the assignment's points were written with w
 | Deploy to a cloud host, link it from the product page | The app ships through TestFlight's public link. The product page and the HTML prototype are on GitHub Pages. | Done. The page links both. This PR makes the links plainer at the top of the page. |
 | Someone else completes the workflow unassisted, with PostHog tracking | A person who isn't Chris installs from the public link, plans a trip on their own, and the events show up in PostHog with `app_environment = release`. | **Chris.** Handout below. |
 | Private keys in environment variables, none in browser code or Git history | Xcode's version of environment variables is the gitignored `ios/Secrets.xcconfig`, which feeds the build through `Config.xcconfig` and `project.yml`. | Done and checked (scan below). |
-| Set an AI/API spending cap | Bussin calls no paid AI or API. The caps that can exist are on PostHog and on Chris's own AI accounts. | **Chris** sets them. Steps below. |
+| Set an AI/API spending cap | Bussin calls no paid AI or API. | Chris decided on Dec 7: no caps, since nothing Bussin uses can grow a bill. The log says why. |
 | Find build and runtime logs | GitHub Actions for the page, Xcode and App Store Connect for the app, TestFlight crash reports and PostHog for runtime. | Done. Map below. |
 | Roll back a broken release in under two minutes | Page: revert the merge on `main`, Pages redeploys in about 41 seconds. App: expire the bad TestFlight build. | Page deploy time measured from 36 real runs. **Chris** decides whether to time a live drill. |
 | Two-minute video on the product page | Chris records it. The page gets a video spot that stays hidden until the link is pasted in. | Script below. Spot added in this PR. |
@@ -47,7 +47,7 @@ No gitleaks or trufflehog on this Mac, so the scan was a pattern search with a s
 
 **The drill, if Chris says yes.** Time a live revert on a harmless change: a one-line HTML comment merged to `main`, then reverted, with a stopwatch from "press Revert" to "the live page no longer has it". Both steps redeploy the live page, which is why it waits for Chris.
 
-## Spending caps (Chris does these)
+## Spending caps (Chris decided none are needed)
 
 Bussin has no AI or paid API in it. Passio's feed and Apple Maps are free, GitHub Pages and Actions are free for public repos, and TestFlight is covered by the $99 Apple fee. Caps that can still matter:
 
@@ -86,9 +86,8 @@ If Go can't be shown (no bus nearby, or too far from the stop), cut 1:15–1:30 
 ## What only Chris can do, in order
 
 1. Run the outside tester (handout above) and screenshot their events in PostHog.
-2. Set or check the caps (PostHog, Claude extra usage, OpenRouter) and screenshot them.
-3. Say yes or no to the live rollback drill on the product page.
-4. Record the video, upload it Unlisted, and send the link.
-5. Fill the `[Fill in: …]` spots in `docs/index.html`: hours, the tester, user numbers, the NYU email.
-6. Read the PR, then say "merge". Then submit on Icerynk: product page https://building-with-ai-f26.github.io/cjs10016-bussin/, live app https://testflight.apple.com/join/qpmdUSEM, and the video link.
-7. Separately: submit build 8 for beta review and press Notify Testers once it's approved.
+2. Say yes or no to the live rollback drill on the product page.
+3. Record the video, upload it Unlisted, and send the link.
+4. Fill the `[Fill in: …]` spots in `docs/index.html`: the tester and the NYU email.
+5. Read the PR, then say "merge". Then submit on Icerynk: product page https://building-with-ai-f26.github.io/cjs10016-bussin/, live app https://testflight.apple.com/join/qpmdUSEM, and the video link.
+6. Separately: submit build 8 for beta review and press Notify Testers once it's approved.
