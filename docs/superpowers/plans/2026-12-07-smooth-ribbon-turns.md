@@ -13,7 +13,7 @@ I drew the real routes offline with today's `RouteLanes` code and got the same p
 
 ## The fix
 
-All in `RouteLanes`. `MapScreen` doesn't change.
+All in `RouteLanes`. `MapScreen` only gets a debug launch option, `-mapAt lat,lon,span`, added while checking: pinch gestures in the simulator wouldn't repeat reliably, and before and after screenshots need the exact same spot. The screenshots are in `2026-12-07-smooth-ribbon-turns/`.
 
 1. **Round the shared path first.** Every route's path along the shared line gets a moving average, run twice. Routes on the same street get the same rounded path, so their strands stay parallel. How round depends on the widest ribbon (±10 m of averaging per 10 m of ribbon half-width), so even the inside strand of the seven-strand ribbon on Lafayette has room to turn. At street zoom that's a corner radius of about 18 m.
 2. **Lanes become a distance, not an arrow.** Each sample stores "this far left of the way I'm going". That number is eased over 30 m (twice, so it starts and ends gently), then applied straight out from the rounded path. The gap between strands stays one lane all the way through a bend.

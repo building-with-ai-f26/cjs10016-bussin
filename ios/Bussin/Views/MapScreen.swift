@@ -261,7 +261,15 @@ struct MapScreen: View {
 
     /// Test shortcut, like the prototype's ?view= links:
     /// `xcrun simctl launch booted com.schwaigs.bussin -place route:74769` (or stop:6545, bus:first).
+    /// `-mapAt 40.7290,-73.9915,0.005` opens the map at a spot (latitude, longitude, span in degrees),
+    /// so screenshots before and after a map change line up.
     private func openDebugLaunchPlace() async {
+        if let at = UserDefaults.standard.string(forKey: "mapAt")?.split(separator: ",").compactMap({ Double($0) }),
+           at.count == 3 {
+            try? await Task.sleep(for: .seconds(2))
+            camera = .region(MKCoordinateRegion(center: .init(latitude: at[0], longitude: at[1]),
+                                                span: .init(latitudeDelta: at[2], longitudeDelta: at[2])))
+        }
         guard let raw = UserDefaults.standard.string(forKey: "place") else { return }
         try? await Task.sleep(for: .seconds(4))   // let the catalog and first bus poll land
         if raw == "search" { path = [.search]; return }
