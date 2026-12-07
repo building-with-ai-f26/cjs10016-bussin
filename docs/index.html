@@ -150,6 +150,9 @@
     .eval-table th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .eval-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .eval-table tr.total td { font-weight: 700; border-bottom: none; }
+    .video { position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 16px 0 8px; border-radius: 12px; overflow: hidden; background: #000; }
+    .video[hidden] { display: none; }
+    .video iframe, .video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
     .shots {
       display: flex;
       flex-wrap: wrap;
@@ -194,9 +197,13 @@
     <section id="live-demo">
       <h2>Product Showcase (Prototype / Live App / 2-Min Video)</h2>
       <p>
-        <strong>Current Status:</strong> The native iOS app works end to end and runs on my own iPhone. It shows every NYU shuttle moving on Apple Maps, live arrival times at each stop, and a trip planner: search any place and it says whether a shuttle beats walking, using real Apple Maps walking times. A public TestFlight link for classmates is next.<br />
-        <strong>Demo:</strong> <a href="prototype/">Try the interactive prototype</a> in any browser, or <a href="mockup/home.html">see the first design mockup</a>.
+        <strong>Current status:</strong> Bussin is a native iPhone app, live in public TestFlight since Nov 19. It shows every NYU shuttle moving on Apple Maps, when each one reaches your stop (following NYU's own timetable), and a trip planner: search any place and it says whether a shuttle beats walking, using real Apple Maps walking times. Tap Go and it follows the trip and buzzes one stop before yours.<br />
+        <strong>Live app (iPhone):</strong> <a href="https://testflight.apple.com/join/qpmdUSEM" onclick="window.posthog && posthog.capture('clicked_try_beta')">Install Bussin from TestFlight</a>. Open the link on an iPhone, install Apple's TestFlight app if it asks, then install Bussin.<br />
+        <strong>No iPhone?</strong> <a href="prototype/">Try the interactive prototype</a> in any browser, or <a href="mockup/home.html">see the first design mockup</a>.
       </p>
+      <h3 id="video">Two-minute demo</h3>
+      <div class="video" id="video-frame" hidden></div>
+      <p class="meta" id="video-note">The two-minute video goes here: the problem, a full run of the live app, and the analytics and test evidence. [Fill in: paste the link into VIDEO_URL at the bottom of this page.]</p>
       <div class="shots">
         <figure class="shot">
           <img src="images/app-home.jpg" alt="Bussin home screen in the iPhone simulator: a map of lower Manhattan with NYU shuttle routes and live buses, and a panel showing the nearest stop, 715 Broadway, with Route A arriving now and Route B in 3 minutes" width="320" height="696" />
@@ -213,7 +220,7 @@
     <!-- LIVING PRD (Updated every week!) -->
     <section id="prd">
       <h2>Living PRD (Product Requirements Document)</h2>
-      <p class="meta">Updated every week as we test with real users and learn what works. v4 · Nov 30, 2026.</p>
+      <p class="meta">Updated every week as we test with real users and learn what works. v5 · Dec 7, 2026.</p>
 
       <h3>1. Target User & The Job to Be Done</h3>
       <p><strong>Who is this for?</strong> NYU undergrad and grad students who use the free NYU shuttles, especially commuters getting to and from campus. My first testers will be my classmates.</p>
@@ -249,10 +256,10 @@
 
       <p><strong>How this build tests it:</strong> Code can't prove permission or win over NYU, so the build measures three things and leaves the fourth to a person.</p>
       <ol>
-        <li><strong>Does the feed stay open?</strong> The ridership collector has called it 24 times since Nov 10 and every call succeeded. My phone and the simulator have polled it every four seconds throughout the build with no blocking. That is one location and one user, so it shows the feed is open today, not that it stays open under load. Failing would look like a blocked response or an empty feed during hours the shuttles run. One more limit: GitHub runs the collector about four times a day instead of every 15 minutes, so 24 samples is what I have, not hundreds. I need a more reliable trigger before I lean on this evidence.</li>
+        <li><strong>Does the feed stay open?</strong> Since Dec 2 the ridership collector asks the feed every 30 seconds, nearly around the clock, instead of the four runs a day GitHub's scheduler used to give it. My phone and the simulator have polled it every four seconds throughout the build with no blocking. That is still one location and a handful of users, so it shows the feed is open today, not that it stays open under load. Failing would look like a blocked response or an empty feed during hours the shuttles run.</li>
         <li><strong>What does a rider see if the feed goes away?</strong> The app tells them "Can't reach live bus data" and keeps showing the last buses it saw instead of an empty map. Automated tests cover that logic. I have never seen a real block, so the logic is checked but the experience is not.</li>
         <li><strong>What do real riders run into?</strong> When my classmates install it through TestFlight, PostHog will show how many open the app and how many sessions hit the "Can't reach" notice. The app sends a <code>feed_unreachable</code> event when a rider hits that notice, and my PostHog dashboard counts it. Failing would look like the notice showing up in more than a handful of sessions.</li>
-        <li><strong>Ask.</strong> Only NYU Transportation and Passio can settle this. I need three answers: may a third-party app use the feed, does that change if the app charges, and would NYU point students to Bussin. I haven't emailed them yet (as of Nov 22). I'll send it before Build 4 and log the date and their answer here. If the answer is no, only the data layer (PassioAPI in the app) has to change, and the screens, arrival math, and trip planner carry over. The catch is that no other source matches Passio's hardware. The nearest alternative is "ride mode" under Future Features, where riders share their own GPS, and that is a long way from a replacement.</li>
+        <li><strong>Ask.</strong> Only NYU Transportation and Passio can settle this. I need three answers: may a third-party app use the feed, does that change if the app charges, and would NYU point students to Bussin. I still haven't emailed them (as of Dec 7). It's the biggest open risk, and I'll log the date and their answer here once I do. If the answer is no, only the data layer (PassioAPI in the app) has to change, and the screens, arrival math, and trip planner carry over. The catch is that no other source matches Passio's hardware. The nearest alternative is "ride mode" under Future Features, where riders share their own GPS, and that is a long way from a replacement.</li>
       </ol>
 
       <p><strong>How the app works:</strong> A rider's location or chosen stop, plus a destination → Bussin iOS app (SwiftUI) → Passio GO feed for bus positions, routes, and stops, and Apple Maps for place search and walking routes → live arrival times and a ride-or-walk answer on the map.</p>
@@ -260,9 +267,10 @@
         <li><strong>Where each bus is.</strong> Every four seconds the app reads each bus's position and snaps it onto its route line. Speed is averaged over about two minutes of driving so a red light doesn't swing every estimate, and a reading more than 300 meters off the route gets dropped. (One Route B bus once reported it was in New Hampshire.) On screen, each bus slides to its new spot instead of jumping.</li>
         <li><strong>When it arrives.</strong> The distance left along the route to your stop, divided by that bus's average speed. Loops wrap around, and a bus that just passed your stop correctly shows a long wait.</li>
         <li><strong>Ride or walk.</strong> Type any address or place. NYU buildings come up first by the names students use (Palladium, Third North, Tandon), even with a typo, and Apple Maps fills in the rest, limited to where the shuttles run. For each running route the app picks the stops that give the shortest total trip, then asks Apple Maps for the real walking times to and from those stops (at most 9 requests per trip) and compares the result with walking the whole way. If walking wins, it says so. When walking the whole way would take over 45 minutes, a plan may end with up to a 30-minute walk from the last stop instead of 20, so a trip like Barclays Center gets Route A instead of "no shuttle".</li>
+        <li><strong>NYU's timetable.</strong> The shuttles leave their first stop on a schedule, and Passio publishes it. Bussin loads each day's timetable and holds a bus at its first stop until its departure time, so a bus parked at 715 Broadway isn't promised early. The same timetable answers "arrive by 9 tomorrow morning": the app picks the latest bus that still gets you there and says when to leave. Each route's screen shows its schedule for the next seven days.</li>
         <li><strong>What stays on the phone.</strong> Favorites and recent places. Usage counts go to PostHog as named events such as <code>trip_planned</code>, which records the route and the two stops. They never include a place name, an address, or coordinates.</li>
         <li><strong>Go mode.</strong> After you tap Go, the app checks your location and the buses every 2 seconds. It decides you're aboard once you've been beside a bus for two readings after it pulls away, counts the stops, and buzzes one stop before yours. Location runs in the background only during a Go trip, which ends on its own if you never board or walk off and forget it.</li>
-        <li><strong>How I know it works.</strong> 84 automated tests cover the feed parsing, the arrival math, the trip planner, Go's step-by-step trip logic, search matching, and the notices. A separate 10-search eval checks the whole answer against live Apple Maps (see the Build 4 eval). The screens I check in the simulator and on my own phone.</li>
+        <li><strong>How I know it works.</strong> 145 automated tests cover the feed parsing, the arrival math, the timetable, the trip planner, Go's step-by-step trip logic, search matching, how routes share a street on the map, and the notices. A separate 10-search eval checks the whole answer against live Apple Maps (see the Build 4 eval). The screens I check in the simulator and on my own phone.</li>
       </ul>
 
       <h3>What Testing Changed (v4)</h3>
@@ -273,11 +281,21 @@
         <li><strong>New requirement: Bussin has to know NYU's own names.</strong> Students say "Palladium" and "Third North", not street addresses. Apple Maps doesn't know those, so Bussin carries its own list of buildings.</li>
       </ul>
 
-      <h3>Hosting, Data & Security (v3)</h3>
+      <h3>What Riding Changed (v5)</h3>
       <ul>
-        <li><strong>Hosting.</strong> This page and the prototype are static files on GitHub Pages, published from <code>main</code>. The iPhone app goes out through TestFlight's public link. Every change goes through a branch and a pull request, and merging to <code>main</code> is the deploy. Rolling back means reverting the commit, or expiring a bad TestFlight build so testers stay on the last good one.</li>
+        <li><strong>Arrival times have to follow NYU's timetable.</strong> On Dec 1 a Route F bus sat at 715 Broadway until its 1:30 departure while Bussin kept saying it was about to come. Bussin had treated every bus as always moving. The fix was to read the schedule Passio already publishes, and it opened up planning a day ahead.</li>
+        <li><strong>The map has to read like a transit map.</strong> Build 5's side-by-side routes zigzagged at corners. Shared streets are now one ribbon of colored strands, like the subway map, and buses glide along their line instead of jumping. Riders can gray out routes they never take.</li>
+        <li><strong>The trip screen can't hang.</strong> I found the trip screen redrawing itself forever at full CPU when a bus was waiting on its timetable. It's fixed in build 8, and build 7 should be replaced.</li>
+      </ul>
+
+      <h3>Hosting, Data & Security (v5)</h3>
+      <ul>
+        <li><strong>Hosting.</strong> This page and the prototype are static files on GitHub Pages, published from <code>main</code>. The iPhone app goes out through TestFlight's public link. Every change goes through a branch and a pull request, and merging to <code>main</code> is the deploy.</li>
+        <li><strong>Logs.</strong> Page deploys show in GitHub Actions ("pages build and deployment"). App builds show in Xcode's archive output and then App Store Connect, which tracks each build from processing to approval. Crashes from testers land in Xcode's Organizer and App Store Connect's TestFlight feedback. What riders do shows in PostHog, filtered to <code>app_environment = release</code> so my own testing stays out.</li>
+        <li><strong>Rollback.</strong> For the page: press Revert on the bad pull request in GitHub and merge the revert. In a timed drill on Dec 7 the live page was back 48 seconds after I started the revert. Pages redeploys in about 41 seconds (median of the last 36 deploys, slowest 82). For the app: expire the bad build in TestFlight. Nobody can install it after that, and TestFlight offers the last good build instead. Testers who already installed the bad one have to reinstall the older build themselves, because Apple won't downgrade a phone on its own.</li>
         <li><strong>Database: none, on purpose.</strong> Bussin has no accounts and no server. Favorites and recent searches are stored on the phone. That leaves no user data for me to leak and no database to secure or back up. The cost is that favorites don't follow you to a new phone.</li>
-        <li><strong>Keys.</strong> The only key is PostHog's <code>phc_</code> project key, which is public by design and can only send events. In the app it comes from a gitignored file, and it was never committed. The Passio feed and Apple Maps need no key.</li>
+        <li><strong>Keys.</strong> The only key is PostHog's <code>phc_</code> project key, which is public by design and can only send events. In the app it comes from a gitignored settings file, Xcode's version of environment variables, along with my Apple team ID. The Passio feed and Apple Maps need no key. On Dec 7 I searched every commit on every branch of this repo and the collector's repo for keys and tokens. The only hits were the public PostHog key on this page and a placeholder from the class starter files.</li>
+        <li><strong>Spending caps.</strong> None, because there's nothing to cap. Bussin makes no AI or paid API calls, and everything it runs on is free or a flat fee: Passio's feed, Apple Maps, GitHub Pages and Actions, PostHog's free plan, and the $99 a year Apple fee. More riders can't run up a bill.</li>
         <li><strong>Location.</strong> Location is used only while the app is on screen, plus during a Go trip, with iOS's blue pill showing. It never leaves the phone, and analytics never include places.</li>
         <li><strong>Audit.</strong> The full Build 3 audit is in <a href="https://github.com/building-with-ai-f26/cjs10016-bussin/blob/main/SECURITY.md">SECURITY.md</a>. The biggest open risk is still permission to use Passio's feed, not a technical hole.</li>
       </ul>
@@ -431,9 +449,15 @@
       <div class="log-entry">
         <h3>Build 5 · Ship.installer: Launch Ops, Rollback Check & 2-Min Video (Due Dec 7)</h3>
         <ul>
-          <li><strong>Launch Ops & Safety:</strong> [Verified no exposed keys, set spend cap, tested 2-minute rollback]</li>
-          <li><strong>2-Minute Video & Final Polish:</strong> [Link/embed above]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>Where it lives:</strong> The app is in public TestFlight at <a href="https://testflight.apple.com/join/qpmdUSEM">testflight.apple.com/join/qpmdUSEM</a>, which is the "Try the beta" button at the top of this page. This page and the browser prototype are on GitHub Pages. For an iPhone app, TestFlight is the cloud host: Apple stores each build, reviews it, and hands it to anyone with the link.</li>
+          <li><strong>What shipped:</strong> Arrival times now follow NYU's timetable. A bus waiting at its first stop shows "Leaves 1:30" instead of a countdown that never ends, idle routes say when the next trip starts, and every route has a week of schedules. "Arrive by" reaches into tomorrow morning, planned from the timetable and, once a stop has enough history, from the collector's real arrival times. The map draws shared streets as one ribbon like the subway map, buses glide along their line, the bus screen says how full a bus is in words, and riders can gray out routes they don't use. The ridership collector now runs almost around the clock instead of about four times a day. 145 automated tests pass, up from 100. TestFlight builds 7 and 8 carry all of it.</li>
+          <li><strong>Someone else, unassisted:</strong> [Fill in: who tested (no name needed, e.g. "a friend outside the class"), what they planned, whether they finished without help, and one thing that confused them. Then the PostHog evidence: their <code>app_opened</code>, <code>search_opened</code>, and <code>trip_planned</code> events, release build only.]</li>
+          <li><strong>Keys, caps, logs, rollback:</strong> Keys live in a gitignored Xcode settings file, and a search of every commit in both repos found nothing secret (the PostHog key on this page is public by design). Bussin makes no AI or paid API calls and everything it uses is free or a flat fee, so I set no spending caps: there's no bill that more riders could grow. The logs and both rollbacks are in the PRD's hosting section. On Dec 7 I timed a real rollback: I merged a hidden one-line change to the live page, then reverted it with a stopwatch running. The live page was back to normal 48 seconds after I started the revert (17 to open and merge the revert, the rest for Pages to redeploy). Over the last 36 deploys, Pages took 41 seconds typically and 82 at worst, so a page rollback fits well inside two minutes. For the app, expiring a bad TestFlight build takes under a minute, but testers have to reinstall the older build themselves.</li>
+          <li><strong>Two-minute video:</strong> <a href="#video">On this page</a>. The problem, a full run of the live app on my phone, the PostHog dashboard, and the tests.</li>
+          <li><strong>Commits:</strong> On three different days: Dec 1, 2, and 7.</li>
+          <li><strong>What broke / changed in PRD:</strong> On Dec 1 my Route F bus sat at 715 Broadway until its 1:30 departure, and the whole time Bussin said it was about to come. NYU runs the shuttles on a timetable, and Bussin didn't know. Passio publishes the schedule, so the app reads it now. Build 5's side-by-side routes zigzagged at every corner, so I rebuilt them as ribbons. Buses drawn as regular map pins vibrated as they moved, and one fix used a third of the phone's main thread before I found a cheaper way to place them. Build 6 was replaced by build 7 the same day. Then I found the trip screen stuck in a loop at 100% CPU whenever a bus was waiting on its timetable: times counted to the millisecond never matched, so the screen kept redrawing. Build 8 fixes it, and it's waiting on Apple's review. PRD v5 adds the timetable to how the app works, and logs, rollback, and spending caps to the hosting section.</li>
+          <li><strong>What I learned:</strong> Riding the shuttle is still the best test I have. Every model I'd built assumed buses always move, and one afternoon at a stop showed they don't. Rollback means something different for an iPhone app. A web page goes back in under a minute, but I can't pull a build off someone's phone. I can stop new installs right away, and the real fix still waits on Apple's review. So the tests before an upload matter more than the undo after. And the app is only as good as the data it gets. Riding with it showed me that Passio's trackers on the buses aren't accurate: the GPS drifts 30 to 100 meters between tall buildings, the heading pointed the wrong way 12 times out of 14, and one Route B bus once reported it was in New Hampshire. I can smooth a lot of that out, but I can't make it exact. Tracking a bus also doesn't make it run on time. When a shuttle is late or skips a trip, Bussin can show it and can't fix it. Bad tracking hardware and unreliable service are still limits on what the app can promise.</li>
+          <li><strong>Cost & time this week:</strong> $0.00 beyond my Claude subscription. TestFlight, GitHub Pages and Actions, and PostHog's free plan cost nothing. About 3 hours.</li>
         </ul>
       </div>
     </section>
@@ -448,6 +472,38 @@
       betaBtn.href = BETA_LINK;
       betaBtn.hidden = false;
     }
+
+    // The two-minute video. Paste a YouTube link (unlisted is fine) or a direct .mp4 link between the quotes.
+    var VIDEO_URL = "";
+    (function () {
+      if (!VIDEO_URL) return;
+      var frame = document.getElementById("video-frame");
+      var note = document.getElementById("video-note");
+      var yt = VIDEO_URL.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/);
+      if (yt) {
+        var iframe = document.createElement("iframe");
+        iframe.src = "https://www.youtube-nocookie.com/embed/" + yt[1];
+        iframe.title = "Bussin two-minute demo";
+        iframe.allow = "encrypted-media; picture-in-picture; fullscreen";
+        iframe.allowFullscreen = true;
+        frame.appendChild(iframe);
+      } else if (/\.(mp4|mov|webm)(\?|$)/i.test(VIDEO_URL)) {
+        var video = document.createElement("video");
+        video.src = VIDEO_URL;
+        video.controls = true;
+        video.playsInline = true;
+        frame.appendChild(video);
+      } else {
+        var a = document.createElement("a");
+        a.href = VIDEO_URL;
+        a.textContent = "Watch the two-minute demo";
+        note.textContent = "";
+        note.appendChild(a);
+        return;
+      }
+      frame.hidden = false;
+      note.textContent = "The problem, a full run of the live app, and the analytics and test evidence.";
+    })();
   </script>
 </body>
 </html>
