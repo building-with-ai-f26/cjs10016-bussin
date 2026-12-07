@@ -14,7 +14,9 @@ struct SheetHost: View {
     @Binding var tripFrom: Destination?
     let go: GoTrip
 
-    static let peek = PresentationDetent.height(140)
+    /// Shortest height: the handle and the search row. Shrank with the grab strip (from 140),
+    /// so the panel shows the same rows and the map gets the room back.
+    static let peek = PresentationDetent.height(118)
     static let medium = PresentationDetent.fraction(0.48)
     /// Owned by MapScreen, so tapping the map can shrink the panel. Opens at medium, where departures show.
     @Binding var detent: PresentationDetent
