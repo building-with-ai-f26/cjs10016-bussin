@@ -1,6 +1,6 @@
 # Email to NYU Transportation (draft for Chris to send)
 
-Send it from your NYU address, so it's clearly from a student. Find NYU Transportation Services' contact email on their page and send it there. Apple only needs a short written yes. When it arrives, save it as a PDF; App Store Connect lets you attach a file to the review notes.
+Send it from your NYU address to transportation@nyu.edu (the contact on NYU's University Transportation page), so it's clearly from a student. Apple only needs a short written yes. When it arrives, save it as a PDF; App Store Connect lets you attach a file to the review notes.
 
 ---
 
@@ -15,7 +15,7 @@ The bus positions and timetables come from the public Passio GO feed that NYU's 
 I'd like to put it on the App Store. Apple asks apps that show another organization's information to have permission, so I'm writing to ask for two things:
 
 1. Can Bussin show the shuttle data from the Passio GO feed?
-2. Can the App Store description say the app covers NYU's shuttle routes? The app would say plainly that it's an independent student project, not made by NYU, and it wouldn't use NYU's logo or name in its title.
+2. Can Bussin say, in the app and on its App Store page, that it covers NYU's shuttles? The welcome screen and the home screen both say it isn't an official NYU app, and Bussin doesn't use NYU's logo or put NYU in its name.
 
 A short reply saying yes is all Apple needs. If you'd rather I also check with Passio, or you'd like changes first, I'm glad to make them. I've also been logging how full each bus is through the day, and I'd be happy to share that with your team if it's useful.
 
