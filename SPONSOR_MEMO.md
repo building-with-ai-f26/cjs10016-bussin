@@ -22,7 +22,7 @@ Bussin costs about $0 per rider. No AI model runs when someone uses the app. Arr
 
 | Item | Type | Cost |
 | --- | --- | --- |
-| Claude subscription (how I build) | Fixed | $__/month, my current plan |
+| Claude subscription (how I build) | Fixed | $200/month, my current plan |
 | Apple Developer Program (TestFlight and App Store) | Fixed | $99/year |
 | Product page (GitHub Pages) and data collector (GitHub Actions, public repo) | Fixed | $0 |
 | Passio feed, Apple Maps search and walking routes | Variable | $0 |
